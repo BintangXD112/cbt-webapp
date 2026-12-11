@@ -4,7 +4,7 @@ import "../workspace.css";
 import { FormEvent,useEffect,useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft,BookOpenCheck,Plus,RefreshCw,Send,Users } from "lucide-react";
-const api=process.env.NEXT_PUBLIC_API_URL??"http://localhost:8080/api/v1";
+const api=process.env.NEXT_PUBLIC_API_URL??"/api/v1";
 type Subject={id:string;name:string};type Exam={id:string;title:string;subject_name:string;status:string;starts_at:string|null;ends_at:string|null;duration_minutes:number;max_attempts:number};
 export default function ExamsAdminPage(){const router=useRouter();const [subjects,setSubjects]=useState<Subject[]>([]);const [exams,setExams]=useState<Exam[]>([]);const [csrf,setCsrf]=useState("");const [error,setError]=useState("");const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);
  async function refresh(){const r=await fetch(`${api}/exams`,{credentials:"include"});const d=await r.json();if(!r.ok)throw new Error(d.error?.message??"Daftar ujian tidak dapat dimuat.");setExams(d.data)}

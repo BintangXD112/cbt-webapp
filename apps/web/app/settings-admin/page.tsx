@@ -4,7 +4,7 @@ import "../workspace.css";
 import { FormEvent,useEffect,useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft,BookOpenCheck,Save } from "lucide-react";
-const api=process.env.NEXT_PUBLIC_API_URL??"http://localhost:8080/api/v1";
+const api=process.env.NEXT_PUBLIC_API_URL??"/api/v1";
 type School={name:string;timezone:string;locale:string};type Policy={require_fullscreen_default:boolean;log_focus_changes_default:boolean;log_clipboard_default:boolean};
 export default function SettingsPage(){const router=useRouter();const [csrf,setCsrf]=useState("");const [school,setSchool]=useState<School>({name:"",timezone:"Asia/Jakarta",locale:"id-ID"});const [policy,setPolicy]=useState<Policy>({require_fullscreen_default:false,log_focus_changes_default:true,log_clipboard_default:false});const [error,setError]=useState("");const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);
  useEffect(()=>{fetch(`${api}/auth/me`,{credentials:"include"}).then(async r=>{if(!r.ok)throw new Error();const d=await r.json();if(!d.data.user.roles.includes("super_admin"))throw new Error("Pengaturan hanya tersedia untuk super admin.");setCsrf(d.data.csrf_token);sessionStorage.setItem("cbt-csrf",d.data.csrf_token);return fetch(`${api}/settings`,{credentials:"include"})}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error?.message??"Pengaturan tidak dapat dimuat.");setSchool(d.data.school);setPolicy(d.data.monitoring)}).catch(e=>{if(e instanceof Error)setError(e.message)});},[]);

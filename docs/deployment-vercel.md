@@ -1,23 +1,33 @@
 # Deploying to Vercel with Aiven PostgreSQL
 
-This repository uses two Vercel projects from the same repository: the Go API and the Next.js web app. The API uses Vercel's Go Function runtime, which Vercel currently documents as Beta. The project intentionally does not use a Docker PostgreSQL container; local Compose services connect to the configured external `DATABASE_URL`.
+The repository root `vercel.json` defines a Vercel Services deployment with two services: a Go API rooted at `apps/api` and a Next.js web app rooted at `apps/web`. Both services deploy together on the same domain. Vercel Services is currently a beta feature; enable/select the Services framework for the Vercel project if the dashboard requests it.
 
-## 1. Configure the Aiven database
+## Service routes
 
-Use the Aiven URI provided for database `cbt_exam`, retaining `sslmode=require`. Do not commit credentials or paste the password into source files. Restrict Aiven's allowed inbound network sources to the egress addresses available for the chosen Vercel plan/region; do not open PostgreSQL to the whole internet. If Vercel cannot provide stable egress for the deployment, use an Aiven-compatible private networking/fixed-egress option before production. In the Vercel **API project** settings, add:
+- `/api/v1/*`, `/healthz`, and `/readyz` are routed publicly to `api`.
+- All other paths are routed publicly to `web`.
+- The API service internally rewrites API and health paths to the Go function in `apps/api/api/index.go`, preserving the original path for Chi.
+- The frontend calls the same-origin `/api/v1` path. There are no service bindings: requests originate in the student's/admin's browser and go through the public same-origin route table, and the API does not call the web service.
+- The one-minute Vercel Cron invokes `/api/v1/internal/cron`; the API requires `Authorization: Bearer <CRON_SECRET>`.
+- The one-minute schedule requires Vercel Pro or Enterprise and will fail deployment validation on Hobby.
+
+## Configure Aiven and Vercel environment variables
+
+Use the Aiven URI for database `cbt_exam` and keep `sslmode=require`. In Vercel project settings, add these encrypted variables for the environments that need them:
 
 | Variable | Value |
 | --- | --- |
-| `DATABASE_URL` | Full Aiven PostgreSQL URI, including password and `sslmode=require` |
+| `DATABASE_URL` | Full Aiven PostgreSQL URI including password and `sslmode=require` |
 | `APP_ENV` | `production` |
-| `WEB_ORIGIN` | Exact HTTPS origin of the deployed frontend (no trailing slash) |
+| `WEB_ORIGIN` | Exact HTTPS origin of the deployed application, without a trailing slash |
 | `SESSION_SECRET` | At least 32 cryptographically random characters |
-| `SESSION_TTL` | `12h` or the school's chosen session lifetime |
-| `CRON_SECRET` | Independent long random value used by Vercel Cron |
+| `SESSION_TTL` | `12h` or the school's selected session lifetime |
+| `CRON_SECRET` | Independent long random value for Cron authentication |
+| `NEXT_PUBLIC_API_URL` | `/api/v1` (set as a web build environment variable) |
 
-Set `DATABASE_URL`, `SESSION_SECRET`, and `CRON_SECRET` as encrypted Vercel environment variables for Production, Preview, and Development only where each environment uses its intended database/secrets. Never use the production Aiven password in Preview deployments.
+Do not put production Aiven credentials in Preview deployments. Restrict Aiven inbound network sources to the egress addresses available for the chosen Vercel plan/region. If stable egress is unavailable, configure a provider-supported private networking or fixed-egress option before production; do not expose PostgreSQL to the whole internet.
 
-Before applying migrations, make a provider-side backup or snapshot and confirm that this Aiven database is dedicated to the CBT app. The migration command applies all pending schema changes and is intentionally run outside request handling:
+Before applying migrations, take a provider-side backup and confirm the Aiven database is dedicated to CBT. Run migrations once against the intended database, outside request handling:
 
 ```powershell
 $env:DATABASE_URL = "<Aiven URI from the Vercel project environment>"
@@ -25,39 +35,16 @@ Set-Location apps/api
 go run ./cmd/migrate
 ```
 
-For local Compose, copy `.env.example` to `.env`, enter the Aiven URI and local-only secrets, then run `docker compose up --build`. The Compose API still runs the server entrypoint, which applies Goose migrations at startup. Do not expose local Compose ports in production.
+## Local development
 
-## 2. Deploy the API project
+Copy `.env.example` to `.env` and set local-only secrets. `docker compose up --build` runs the web and API containers and connects them to the external database in `DATABASE_URL`; it does not start a PostgreSQL container. Compose sets the browser API URL to `http://localhost:8080/api/v1` while the Vercel deployment uses same-origin `/api/v1`.
 
-Create a Vercel project connected to this repository with **Root Directory** set to `apps/api`. Vercel discovers `go.mod` and the Go function at `api/index.go`; `vercel.json` forwards `/api/v1/*` to the Chi router and registers a one-minute maintenance Cron. The function keeps a small `pgxpool` for warm invocations. Its instance pool limit is five connections; account for Vercel instance scaling when sizing Aiven connections and use Aiven's pooler if the service offers one.
+## Post-deployment checks
 
-The Cron endpoint is `/api/v1/internal/cron` and fails closed unless the request contains the configured `Authorization: Bearer …` value. Vercel Cron runs on Production deployments. This job runs once per minute, which requires Vercel Pro or Enterprise; Vercel Hobby only supports daily schedules and will reject this configuration. It expires disconnected attempts and advances scheduled exam lifecycle states. The student API still enforces deadlines on every answer and submission independently of Cron.
+1. Run migrations against the intended Aiven database before routing traffic.
+2. Check `/healthz` and `/readyz` on the deployment domain.
+3. Verify login, logout, and CSRF-protected mutations through the same-origin API path.
+4. Confirm the Cron invocation succeeds and scheduled exams expire/transition.
+5. Confirm Aiven connections return to idle and stay below the connection limit under representative load.
 
-The Go runtime is Beta and function duration/memory/region are configured in `apps/api/vercel.json`. Verify the selected Vercel plan, Go runtime availability, function region and limits before a school deployment. The configured region is Singapore (`sin1`), which should be reviewed against the exact Aiven service region and latency.
-
-## 3. Deploy the web project
-
-Create a second Vercel project from the same repository with **Root Directory** `apps/web` and Next.js framework detection enabled. Set this build-time variable:
-
-```text
-NEXT_PUBLIC_API_URL=https://<API-project-domain>/api/v1
-```
-
-The API project must set `WEB_ORIGIN` to the deployed frontend origin. Because `NEXT_PUBLIC_API_URL` is embedded into the client bundle, redeploy the web project after changing it.
-
-## 4. Post-deploy checks
-
-1. Run migrations against the intended Aiven environment before routing traffic to the deployment.
-2. Check `https://<API-project-domain>/healthz` and `/readyz`.
-3. Verify browser login/logout and CSRF-protected mutations from the configured frontend origin.
-4. Confirm Vercel Cron invocation succeeds and scheduled exams expire/transition.
-5. Confirm database connections return to idle and Aiven does not approach its connection limit during representative load.
-
-The current project has not been deployed to Vercel or connected to Aiven from this workspace. Validate migrations, CORS/cookie behavior, Cron, and concurrent attempts in a non-production environment before scheduled exams.
-
-## References
-
-- [Vercel Go Functions runtime](https://vercel.com/docs/functions/runtimes/go)
-- [Vercel Functions configuration](https://vercel.com/docs/functions/configuring-functions)
-- [Vercel Cron authentication](https://vercel.com/kb/guide/ship-an-express-app-on-vercel)
-- [Vercel database connection pooling guidance](https://vercel.com/kb/guide/connection-pooling-with-functions)
+Validate migrations, session cookies, Cron, and concurrent attempts in a non-production environment before scheduled exams. Choose a function region near Aiven in the project settings. The API function pool is limited to five connections per warm instance, so account for Vercel scaling and use Aiven's pooler if available.

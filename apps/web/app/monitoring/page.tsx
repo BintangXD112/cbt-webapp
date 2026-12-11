@@ -4,7 +4,7 @@ import "../workspace.css";
 import { useEffect,useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft,BookOpenCheck,RefreshCw } from "lucide-react";
-const api=process.env.NEXT_PUBLIC_API_URL??"http://localhost:8080/api/v1";
+const api=process.env.NEXT_PUBLIC_API_URL??"/api/v1";
 type Exam={id:string;title:string;status:string;subject_name:string};type Person={attempt_id:string;student_name:string;username:string;status:string;started_at:string;deadline_at:string;submitted_at:string|null;last_activity:string|null;last_activity_at:string|null};type Activity={id:string;student_name:string;event_type:string;occurred_at:string;details:unknown};
 export default function MonitoringPage(){const router=useRouter();const [exams,setExams]=useState<Exam[]>([]);const [examID,setExamID]=useState("");const [people,setPeople]=useState<Person[]>([]);const [events,setEvents]=useState<Activity[]>([]);const [error,setError]=useState("");const [loading,setLoading]=useState(false);
  useEffect(()=>{fetch(`${api}/auth/me`,{credentials:"include"}).then(async r=>{if(!r.ok)throw new Error();const d=await r.json();if(!d.data.user.roles.some((x:string)=>["admin","super_admin","teacher","supervisor"].includes(x)))throw new Error();return fetch(`${api}/monitoring/exams`,{credentials:"include"})}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error?.message??"Daftar ujian tidak dapat dimuat.");setExams(d.data);if(d.data.length)setExamID(d.data[0].id)}).catch(e=>{if(e instanceof Error)setError(e.message)});},[]);

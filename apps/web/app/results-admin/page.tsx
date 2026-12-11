@@ -3,7 +3,7 @@
 import "../workspace.css";
 import { useEffect,useState } from "react";
 import { ArrowLeft,BookOpenCheck,Download,RefreshCw,Send } from "lucide-react";
-const api=process.env.NEXT_PUBLIC_API_URL??"http://localhost:8080/api/v1";
+const api=process.env.NEXT_PUBLIC_API_URL??"/api/v1";
 type Exam={id:string;title:string;status:string;subject_name:string;result_visibility:string};type Result={attempt_id:string;student_name:string;status:string;score:number;max_score:number;percent:number;is_final:boolean;submitted_at:string|null};
 export default function ResultsAdminPage(){const [exams,setExams]=useState<Exam[]>([]);const [examID,setExamID]=useState("");const [results,setResults]=useState<Result[]>([]);const [csrf,setCsrf]=useState("");const [roles,setRoles]=useState<string[]>([]);const [error,setError]=useState("");const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);
  useEffect(()=>{fetch(`${api}/auth/me`,{credentials:"include"}).then(async r=>{if(!r.ok)throw new Error();const d=await r.json();if(!d.data.user.roles.some((x:string)=>["admin","super_admin","teacher"].includes(x)))throw new Error();setRoles(d.data.user.roles);setCsrf(d.data.csrf_token);sessionStorage.setItem("cbt-csrf",d.data.csrf_token);return fetch(`${api}/exams`,{credentials:"include"})}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error?.message??"Daftar ujian tidak dapat dimuat.");setExams(d.data);if(d.data.length)setExamID(d.data[0].id)}).catch(e=>setError(e.message));},[]);

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AlertCircle, BookOpenCheck, Check, ChevronLeft, ChevronRight, Clock3, Flag, LoaderCircle, Wifi, WifiOff } from "lucide-react";
 
-const api=process.env.NEXT_PUBLIC_API_URL??"http://localhost:8080/api/v1";
+const api=process.env.NEXT_PUBLIC_API_URL??"/api/v1";
 type Option={id:string;content:{text?:string};number:number};type Question={id:string;number:number;question_type:"single_choice"|"essay";content:{text?:string};points:number;marked_for_review:boolean;options:Option[]};type Answer={option_id?:string;text?:string};type Attempt={id:string;exam_id:string;title:string;subject_name:string;status:string;started_at:string;deadline_at:string;server_time:string;require_fullscreen:boolean;log_focus_changes:boolean;log_clipboard:boolean;questions:Question[];answers:{question_id:string;answer:Answer;version:number}[]};
 const contentText=(v:{text?:string})=>v?.text??"";
 

@@ -4,7 +4,7 @@ import "../workspace.css";
 import { FormEvent,useEffect,useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft,BookOpenCheck,Copy,Plus,RefreshCw } from "lucide-react";
-const api=process.env.NEXT_PUBLIC_API_URL??"http://localhost:8080/api/v1";
+const api=process.env.NEXT_PUBLIC_API_URL??"/api/v1";
 type Subject={id:string;name:string};type Bank={id:string;subject_id:string;subject_name:string;name:string;description:string;question_count:number};type Question={id:string;question_type:string;content:{text:string};difficulty:string;points:number;options?:{content:{text:string};is_correct:boolean;position:number}[]};
 export default function QuestionsPage(){const router=useRouter();const [subjects,setSubjects]=useState<Subject[]>([]);const [banks,setBanks]=useState<Bank[]>([]);const [bankID,setBankID]=useState("");const [questions,setQuestions]=useState<Question[]>([]);const [questionType,setQuestionType]=useState("single_choice");const [csrf,setCsrf]=useState("");const [error,setError]=useState("");const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);
  async function loadBanks(){const r=await fetch(`${api}/question-banks/`,{credentials:"include"});const d=await r.json();if(!r.ok)throw new Error(d.error?.message??"Bank soal tidak dapat dimuat.");setBanks(d.data);if(!bankID&&d.data.length)setBankID(d.data[0].id)}

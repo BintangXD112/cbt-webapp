@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Award, BookOpenCheck } from "lucide-react";
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080/api/v1";
+const api = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 type Result = { attempt_id:string; exam_title:string; subject_name:string; status:string; score:number; max_score:number; percent:number; is_final:boolean; submitted_at:string|null };
 export default function ResultsPage() {
   const router=useRouter(); const [items,setItems]=useState<Result[]>([]); const [error,setError]=useState(""); const [loading,setLoading]=useState(true);

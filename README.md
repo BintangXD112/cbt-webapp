@@ -14,7 +14,7 @@ The API applies Goose migrations during local Compose startup. For Vercel, run `
 
 ## Vercel deployment
 
-See [docs/deployment-vercel.md](docs/deployment-vercel.md). Deploy `apps/api` and `apps/web` as separate Vercel projects. Store the Aiven connection URI and all secrets in Vercel's encrypted environment variables, not in source control. The API is implemented as a Go Function and uses Vercel Cron for scheduled attempt expiration and exam lifecycle transitions.
+See [docs/deployment-vercel.md](docs/deployment-vercel.md). Import the repository root as one Vercel project. The root configuration routes `/api/v1` to the Go service and serves the Next.js application on the same domain. Store the Aiven URI and application secrets in the Vercel project environment.
 
 ## Current scope
 

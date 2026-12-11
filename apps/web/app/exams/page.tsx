@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpenCheck, CalendarClock, CircleCheck, Clock3, Play, RotateCcw } from "lucide-react";
 
-const api=process.env.NEXT_PUBLIC_API_URL??"http://localhost:8080/api/v1";
+const api=process.env.NEXT_PUBLIC_API_URL??"/api/v1";
 type Exam={id:string;title:string;subject_name:string;status:string;starts_at:string;ends_at:string;duration_minutes:number;attempts_used:number;max_attempts:number;can_start:boolean;require_fullscreen:boolean;active_attempt_id:string|null};
 const date=(value:string)=>new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"}).format(new Date(value));
 

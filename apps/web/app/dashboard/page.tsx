@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpenCheck, ClipboardList, LogOut, Settings, Users } from "lucide-react";
 
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080/api/v1";
+const api = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 type User = { full_name: string; username: string; roles: string[] };
 
 export default function DashboardPage() {

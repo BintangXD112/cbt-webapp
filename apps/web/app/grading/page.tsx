@@ -5,7 +5,7 @@ import "../workspace.css";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, BookOpenCheck, Check, Save } from "lucide-react";
-const api=process.env.NEXT_PUBLIC_API_URL??"http://localhost:8080/api/v1";
+const api=process.env.NEXT_PUBLIC_API_URL??"/api/v1";
 type Pending={attempt_id:string;exam_id:string;exam_title:string;student_name:string;essays_pending:number;submitted_at:string};
 type Essay={question_id:string;content:{text?:string};answer:{text?:string}|null;max_points:number;points_awarded?:number;feedback?:string;finalized_at?:string};
 type Attempt={id:string;exam_title:string;student_name:string;essays:Essay[]};

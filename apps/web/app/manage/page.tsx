@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpenCheck, GraduationCap, Plus, RefreshCw, Users } from "lucide-react";
 
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080/api/v1";
+const api = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 type Row = Record<string, string | number | boolean | string[]>;
 type Section = "users" | "classes" | "subjects";
 const labels: Record<Section, string> = { users: "Pengguna", classes: "Kelas", subjects: "Mata pelajaran" };
