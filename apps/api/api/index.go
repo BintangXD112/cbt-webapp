@@ -59,9 +59,7 @@ func initialize() {
 	if initErr != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	pool, initErr = database.OpenWithLimits(ctx, cfg.DatabaseURL, 5, 0)
+	pool, initErr = database.NewPool(context.Background(), cfg.DatabaseURL, 5, 0)
 	if initErr != nil {
 		return
 	}
@@ -69,6 +67,8 @@ func initialize() {
 }
 
 func handleCron(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	secret := os.Getenv("CRON_SECRET")
 	authorization := r.Header.Get("Authorization")
 	expected := "Bearer " + secret

@@ -26,12 +26,14 @@ paths:
               type: object
               required: [username, password]
               properties:
-                username: { type: string, maxLength: 120 }
+                username: { type: string, maxLength: 128 }
                 password: { type: string, format: password, maxLength: 1024 }
       responses:
         '200': { description: Session cookie set; response includes CSRF token }
         '401': { description: Invalid credentials }
-        '429': { description: Login rate limit exceeded }
+        '415': { description: Login requires application/json }
+        '429': { description: Shared account or network login rate limit exceeded }
+        '503': { description: Shared login limiter unavailable }
   /auth/me:
     get:
       tags: [Authentication]
@@ -62,46 +64,46 @@ paths:
       summary: Create user (admin)
       security: [{ sessionCookie: [] }]
       parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [username, full_name, password, role], properties: { username: { type: string }, full_name: { type: string }, email: { type: string }, password: { type: string, minLength: 12 }, role: { type: string, enum: [student, teacher, admin, supervisor] } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [username, full_name, password, role], properties: { username: { type: string }, full_name: { type: string }, email: { type: string }, password: { type: string, minLength: 12 }, role: { type: string, enum: [student, teacher, admin, supervisor, super_admin] } } } } } }
       responses: { '201': { description: User created }, '400': { description: Validation failed } }
   /classes:
     get: { tags: [School administration], summary: List classes, security: [{ sessionCookie: [] }], responses: { '200': { description: Class rows } } }
-    post: { tags: [School administration], summary: Create class, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Class created } } }
+    post: { tags: [School administration], summary: Create class, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], requestBody: { $ref: '#/components/requestBodies/Class' }, responses: { '201': { description: Class created } } }
   /subjects:
     get: { tags: [School administration], summary: List subjects, security: [{ sessionCookie: [] }], responses: { '200': { description: Subject rows } } }
-    post: { tags: [School administration], summary: Create subject, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Subject created } } }
+    post: { tags: [School administration], summary: Create subject, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], requestBody: { $ref: '#/components/requestBodies/Subject' }, responses: { '201': { description: Subject created } } }
   /question-banks:
     get: { tags: [Questions], summary: List owned or authorized question banks, security: [{ sessionCookie: [] }], responses: { '200': { description: Question banks } } }
-    post: { tags: [Questions], summary: Create a question bank, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Bank created } } }
+    post: { tags: [Questions], summary: Create a question bank, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], requestBody: { $ref: '#/components/requestBodies/Bank' }, responses: { '201': { description: Bank created } } }
   /question-banks/{id}/questions:
     get: { tags: [Questions], summary: List questions, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: Staff question rows including answer configuration } } }
-    post: { tags: [Questions], summary: Create single-choice or essay question, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Question created } } }
+    post: { tags: [Questions], summary: Create single-choice or essay question, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], requestBody: { $ref: '#/components/requestBodies/Question' }, responses: { '201': { description: Question created } } }
   /exams:
     get: { tags: [Exams], summary: List authorized exams, security: [{ sessionCookie: [] }], responses: { '200': { description: Exams and lifecycle state } } }
-    post: { tags: [Exams], summary: Create draft exam, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Exam created } } }
+    post: { tags: [Exams], summary: Create draft exam, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], requestBody: { $ref: '#/components/requestBodies/Exam' }, responses: { '201': { description: Exam created } } }
   /exams/{id}:
     get: { tags: [Exams], summary: Read exam, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: Exam settings } } }
-    patch: { tags: [Exams], summary: Update a draft exam, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Updated } } }
+    patch: { tags: [Exams], summary: Update a draft exam, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], requestBody: { $ref: '#/components/requestBodies/Exam' }, responses: { '200': { description: Updated } } }
   /exams/{id}/assignments:
-    post: { tags: [Exams], summary: Assign users and classes, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Assignments recorded } } }
+    post: { tags: [Exams], summary: Assign users and classes, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], requestBody: { $ref: '#/components/requestBodies/Assignment' }, responses: { '200': { description: Assignments recorded } } }
   /exams/{id}/publish:
     post: { tags: [Exams], summary: Publish a draft examination, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Exam scheduled or activated } } }
   /student/exams:
     get: { tags: [Attempts], summary: List exams assigned to the student, security: [{ sessionCookie: [] }], responses: { '200': { description: Assigned exams without answer keys } } }
   /exams/{id}/attempts:
-    post: { tags: [Attempts], summary: Start or resume an attempt, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Attempt started with persisted question and option order }, '409': { description: Exam unavailable or attempt limit reached } } }
+    post: { tags: [Attempts], summary: Start or resume an attempt, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: An existing attempt was resumed }, '201': { description: Attempt started with persisted question and option order }, '409': { description: Exam unavailable or attempt limit reached } } }
   /attempts/{id}:
-    get: { tags: [Attempts], summary: Resume an owned attempt, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: Attempt, server deadline, safe questions and saved answers } } }
-  /attempts/{id}/answers/{questionId}:
-    put: { tags: [Attempts], summary: Save an answer with monotonic version, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: path, name: questionId, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Server acknowledged saved answer/version }, '409': { description: Stale answer or attempt closed } } }
+    get: { tags: [Attempts], summary: Resume an owned attempt, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: 'Attempt, server deadline, safe questions and saved answers' } } }
+  /attempts/{id}/answers/{questionID}:
+    put: { tags: [Attempts], summary: Save an answer with monotonic version, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: path, name: questionID, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], requestBody: { $ref: '#/components/requestBodies/Answer' }, responses: { '200': { description: Server acknowledged saved answer/version }, '409': { description: Stale answer or attempt closed } } }
   /attempts/{id}/submit:
-    post: { tags: [Attempts], summary: Submit idempotently and grade objective questions, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Final attempt state and objective score } } }
+    post: { tags: [Attempts], summary: Submit idempotently and grade objective questions, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Final attempt state and time. The response includes a score for immediate visibility only. } } }
   /grading/pending:
     get: { tags: [Grading and results], summary: List pending essay grading work, security: [{ sessionCookie: [] }], responses: { '200': { description: Pending essay attempts } } }
   /student/results:
     get: { tags: [Grading and results], summary: List published/immediate results for current student, security: [{ sessionCookie: [] }], responses: { '200': { description: Student results } } }
   /results/exams/{id}/export.csv:
-    get: { tags: [Grading and results], summary: Export exam results as CSV (admin), security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: CSV download, content: { text/csv: { schema: { type: string } } } } }
+    get: { tags: [Grading and results], summary: Export exam results as CSV (admin), security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: CSV download, content: { text/csv: { schema: { type: string } } } } } }
   /monitoring/exams/{id}:
     get: { tags: [Monitoring and settings], summary: View participant statuses, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: Participant status rows } } }
   /monitoring/exams:
@@ -110,6 +112,241 @@ paths:
     get: { tags: [Monitoring and settings], summary: Read school and monitoring settings (super admin), security: [{ sessionCookie: [] }], responses: { '200': { description: Application settings } } }
   /health:
     get: { tags: [Authentication], summary: API health, responses: { '200': { description: API is responding } } }
+  /users/{id}:
+    get: { tags: [School administration], summary: Get user details, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }], responses: { '200': { description: Success } } }
+    patch: { tags: [School administration], summary: Update account details and activation, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/UserPatch' }, responses: { '200': { description: Success } } }
+    delete: { tags: [School administration], summary: Deactivate account and revoke sessions, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], responses: { '204': { description: Success } } }
+  /users/{id}/password:
+    post: { tags: [School administration], summary: Reset another account password and revoke its sessions, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/Password' }, responses: { '204': { description: Success } } }
+  /users/import.csv:
+    post: { tags: [School administration], summary: Validate or import student accounts, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/DryRun' }], requestBody: { $ref: '#/components/requestBodies/CSV' }, responses: { '200': { description: Validated without writing }, '201': { description: Imported atomically }, '400': { description: Malformed CSV }, '409': { description: Conflicting write }, '413': { description: File or row limit exceeded }, '415': { description: Unsupported content type }, '422': { $ref: '#/components/responses/ImportErrors' } } }
+  /classes/{id}:
+    patch: { tags: [School administration], summary: Update class, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/Class' }, responses: { '200': { description: Success } } }
+    delete: { tags: [School administration], summary: Delete an unassigned class, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], responses: { '204': { description: Success } } }
+  /classes/{id}/students:
+    post: { tags: [School administration], summary: Enroll a student, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/Enrollment' }, responses: { '201': { description: Enrolled } } }
+  /classes/{id}/students/{studentID}:
+    delete: { tags: [School administration], summary: Remove enrollment, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/StudentID' }, { $ref: '#/components/parameters/CSRF' }], responses: { '204': { description: Success } } }
+  /subjects/{id}:
+    patch: { tags: [School administration], summary: Rename subject, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/Subject' }, responses: { '200': { description: Success } } }
+    delete: { tags: [School administration], summary: Delete an unused subject, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], responses: { '204': { description: Success } } }
+  /question-banks/{id}:
+    get: { tags: [Questions], summary: Get authorized question bank, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }], responses: { '200': { description: Success } } }
+    patch: { tags: [Questions], summary: Update question bank details, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/BankPatch' }, responses: { '200': { description: Success } } }
+    delete: { tags: [Questions], summary: Delete question bank without exam references, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], responses: { '204': { description: Success } } }
+  /question-banks/{id}/questions/import.csv:
+    post: { tags: [Questions], summary: Validate or import plain text questions, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/DryRun' }], requestBody: { $ref: '#/components/requestBodies/CSV' }, responses: { '200': { description: Validated without writing }, '201': { description: Imported atomically }, '400': { description: Malformed CSV }, '409': { description: Conflicting write }, '413': { description: File or row limit exceeded }, '415': { description: Unsupported content type }, '422': { $ref: '#/components/responses/ImportErrors' } } }
+  /questions/{id}:
+    get: { tags: [Questions], summary: Get an authorized question and its answer key, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }], responses: { '200': { description: Success } } }
+    put: { tags: [Questions], summary: Replace a question outside published exams, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/Question' }, responses: { '200': { description: Success } } }
+    delete: { tags: [Questions], summary: Delete an unused question, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], responses: { '204': { description: Success } } }
+  /exams/{id}/unpublish:
+    post: { tags: [Exams], summary: Return a scheduled exam with no attempts to draft, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], responses: { '200': { description: Success } } }
+  /exams/{id}/cancel:
+    post: { tags: [Exams], summary: Cancel a scheduled exam with no attempts, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], responses: { '200': { description: Success } } }
+  /exams/{id}/archive:
+    post: { tags: [Exams], summary: Archive an eligible exam while preserving its results, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], responses: { '200': { description: Success }, '409': { description: Exam is ineligible for archival } } }
+  /attempts/{id}/questions/{questionID}/review:
+    put: { tags: [Attempts], summary: Update an owned attempt review marker, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/QuestionID' }, { $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/Review' }, responses: { '200': { description: Success } } }
+  /attempts/{id}/activity:
+    post: { tags: [Attempts], summary: Record permitted browser activity, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/Activity' }, responses: { '200': { description: Success } } }
+  /grading/attempts/{id}:
+    get: { tags: [Grading and results], summary: Get essay grading details within exam ownership, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }], responses: { '200': { description: Success } } }
+  /grading/attempts/{id}/questions/{questionID}:
+    put: { tags: [Grading and results], summary: Save or finalize an essay grade, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/QuestionID' }, { $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/Grade' }, responses: { '200': { description: Success } } }
+  /results/{id}:
+    get: { tags: [Grading and results], summary: Get authorized attempt result subject to visibility, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }], responses: { '200': { description: Success } } }
+  /results/exams/{id}:
+    get: { tags: [Grading and results], summary: List authorized exam results, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }], responses: { '200': { description: Success } } }
+  /exams/{id}/results/publish:
+    post: { tags: [Grading and results], summary: Publish completed results for an ended exam, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/CSRF' }], responses: { '200': { description: Success }, '409': { description: Exam is open or grading is incomplete } } }
+  /monitoring/exams/{id}/activity:
+    get: { tags: [Monitoring and settings], summary: List activity for authorized exam, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/ID' }], responses: { '200': { description: Success } } }
+  /settings/school:
+    patch: { tags: [Monitoring and settings], summary: Update school profile as super admin, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/SchoolProfile' }, responses: { '200': { description: Success } } }
+  /settings/monitoring:
+    patch: { tags: [Monitoring and settings], summary: Update monitoring defaults as super admin, security: [{ sessionCookie: [] }], parameters: [{ $ref: '#/components/parameters/CSRF' }], requestBody: { $ref: '#/components/requestBodies/MonitoringPolicy' }, responses: { '200': { description: Success } } }
+  /internal/cron:
+    get: { tags: [Monitoring and settings], summary: Run scheduled exam maintenance on Vercel, security: [{ cronBearer: [] }], responses: { '200': { description: Success }, '401': { description: Invalid bearer credential } } }
+    post: { tags: [Monitoring and settings], summary: Run authorized maintenance on Vercel, security: [{ cronBearer: [] }], responses: { '200': { description: Success }, '401': { description: Invalid bearer credential } } }
+  /healthz:
+    servers: [{ url: / }]
+    get: { tags: [Authentication], summary: Process liveness, responses: { '200': { description: API process responding } } }
+  /readyz:
+    servers: [{ url: / }]
+    get: { tags: [Authentication], summary: PostgreSQL and migration readiness, responses: { '200': { description: Ready }, '503': { description: Database or schema unavailable } } }
 components:
   securitySchemes:
     sessionCookie: { type: apiKey, in: cookie, name: cbt_session }
+    cronBearer: { type: http, scheme: bearer }
+  parameters:
+    ID: { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    StudentID: { in: path, name: studentID, required: true, schema: { type: string, format: uuid } }
+    QuestionID: { in: path, name: questionID, required: true, schema: { type: string, format: uuid } }
+    CSRF: { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }
+    DryRun: { in: query, name: dry_run, schema: { type: boolean, default: false } }
+  responses:
+    ImportErrors:
+      description: Pre-validation failed. No records were written.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [errors]
+            properties:
+              errors:
+                type: array
+                items:
+                  type: object
+                  required: [line, message]
+                  properties:
+                    line: { type: integer, minimum: 1 }
+                    message: { type: string }
+  requestBodies:
+    CSV:
+      required: true
+      description: UTF-8 text CSV, up to 256 KiB. See the import documentation for endpoint-specific headers and row limits.
+      content:
+        text/csv:
+          schema: { type: string }
+
+    UserPatch:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            properties: {"full_name":{"type":"string","maxLength":160},"email":{"type":"string","maxLength":254},"is_active":{"type":"boolean"}}
+    Password:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["password"]
+            properties: {"password":{"type":"string","format":"password","minLength":12,"maxLength":1024}}
+    Class:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["name","grade_level"]
+            properties: {"name":{"type":"string","maxLength":120},"grade_level":{"type":"string","maxLength":40}}
+    Subject:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["name"]
+            properties: {"name":{"type":"string","maxLength":120}}
+    Enrollment:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["student_id"]
+            properties: {"student_id":{"type":"string","format":"uuid"}}
+    Bank:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["name","subject_id"]
+            properties: {"name":{"type":"string","maxLength":160},"description":{"type":"string","maxLength":2000},"subject_id":{"type":"string","format":"uuid"}}
+    BankPatch:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            properties: {"name":{"type":"string","maxLength":160},"description":{"type":"string","maxLength":2000}}
+    Question:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["question_type","content","difficulty","points"]
+            properties: {"question_type":{"type":"string","enum":["single_choice","essay"]},"content":{"type":"object"},"difficulty":{"type":"string","enum":["easy","medium","hard"]},"points":{"type":"number","exclusiveMinimum":0,"maximum":10000},"options":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["content","position"],"properties":{"content":{"type":"object"},"is_correct":{"type":"boolean"},"position":{"type":"integer","minimum":1,"maximum":12}}},"maxItems":12}}
+    Exam:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["subject_id","title","duration_minutes","max_attempts","result_visibility"]
+            properties: {"subject_id":{"type":"string","format":"uuid"},"title":{"type":"string","maxLength":200},"starts_at":{"type":["string","null"],"format":"date-time"},"ends_at":{"type":["string","null"],"format":"date-time"},"duration_minutes":{"type":"integer","minimum":1,"maximum":600},"max_attempts":{"type":"integer","minimum":1,"maximum":10},"randomize_questions":{"type":"boolean"},"randomize_options":{"type":"boolean"},"result_visibility":{"type":"string","enum":["hidden","after_publish","immediate"]},"require_fullscreen":{"type":"boolean"},"log_focus_changes":{"type":"boolean"},"log_clipboard":{"type":"boolean"},"question_ids":{"type":"array","items":{"type":"string","format":"uuid"},"maxItems":300}}
+    Assignment:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            properties: {"student_ids":{"type":"array","items":{"type":"string","format":"uuid"}},"class_ids":{"type":"array","items":{"type":"string","format":"uuid"}}}
+    Answer:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["answer","version"]
+            properties: {"answer":{"oneOf":[{"type":"object","additionalProperties":false,"required":["option_id"],"properties":{"option_id":{"type":"string","format":"uuid"}}},{"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string","maxLength":60000}}}]},"version":{"type":"integer","minimum":1}}
+    Review:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["marked_for_review"]
+            properties: {"marked_for_review":{"type":"boolean"}}
+    Activity:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["event_type"]
+            properties: {"event_type":{"type":"string","enum":["visibility_hidden","visibility_visible","fullscreen_exit","copy_attempt","paste_attempt","connection_lost","connection_restored"]},"details":{"type":"object"}}
+    Grade:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["points_awarded","finalized"]
+            properties: {"points_awarded":{"type":"number","minimum":0},"feedback":{"type":"string","maxLength":4000},"finalized":{"type":"boolean"}}
+    SchoolProfile:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            required: ["name","timezone","locale"]
+            properties: {"name":{"type":"string","maxLength":180},"timezone":{"type":"string"},"locale":{"type":"string","enum":["id-ID"]}}
+    MonitoringPolicy:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: "object"
+            additionalProperties: false
+            properties: {"require_fullscreen_default":{"type":"boolean"},"log_focus_changes_default":{"type":"boolean"},"log_clipboard_default":{"type":"boolean"}}

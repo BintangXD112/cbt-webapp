@@ -94,7 +94,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, key string, val
 	defer tx.Rollback(r.Context())
 	_, err = tx.Exec(r.Context(), `UPDATE application_settings SET value=$2::jsonb,updated_by=$3::uuid,updated_at=now() WHERE key=$1`, key, raw, p.ID)
 	if err == nil {
-		_, err = tx.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,entity_type,metadata) VALUES($1::uuid,'settings.updated','application_setting',jsonb_build_object('key',$2))`, p.ID, key)
+		_, err = tx.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,entity_type,metadata) VALUES($1::uuid,'settings.updated','application_setting',jsonb_build_object('key',$2::text))`, p.ID, key)
 	}
 	if err != nil {
 		fail(w, 500, "Pengaturan tidak dapat disimpan.")

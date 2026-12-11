@@ -57,7 +57,7 @@ func (h *Handler) studentResults(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "Halaman ini hanya tersedia untuk siswa.")
 		return
 	}
-	rows, err := h.pool.Query(r.Context(), `SELECT a.id::text,e.id::text,e.title,s.name,a.status,coalesce(a.score,0),coalesce((SELECT sum(points) FROM exam_questions WHERE exam_id=e.id),0),a.submitted_at,e.results_published_at FROM exam_attempts a JOIN exams e ON e.id=a.exam_id JOIN subjects s ON s.id=e.subject_id WHERE a.student_id=$1::uuid AND e.result_visibility<>'hidden' AND (e.results_published_at IS NOT NULL OR e.result_visibility='immediate') AND a.status IN ('submitted','expired','graded') ORDER BY a.submitted_at DESC NULLS LAST`, p.ID)
+	rows, err := h.pool.Query(r.Context(), `SELECT a.id::text,e.id::text,e.title,s.name,a.status,coalesce(a.score,0),coalesce((SELECT sum(points) FROM exam_questions WHERE exam_id=e.id),0),a.submitted_at,e.results_published_at,(a.status='graded' OR NOT EXISTS (SELECT 1 FROM attempt_questions aq JOIN questions q ON q.id=aq.question_id WHERE aq.attempt_id=a.id AND q.question_type='essay')) FROM exam_attempts a JOIN exams e ON e.id=a.exam_id JOIN subjects s ON s.id=e.subject_id WHERE a.student_id=$1::uuid AND e.result_visibility<>'hidden' AND (e.results_published_at IS NOT NULL OR e.result_visibility='immediate') AND a.status IN ('submitted','expired','graded') ORDER BY a.submitted_at DESC NULLS LAST`, p.ID)
 	if err != nil {
 		fail(w, 500, "Hasil ujian tidak dapat dimuat.")
 		return
@@ -66,13 +66,16 @@ func (h *Handler) studentResults(w http.ResponseWriter, r *http.Request) {
 	out := make([]resultRow, 0)
 	for rows.Next() {
 		var x resultRow
-		if rows.Scan(&x.AttemptID, &x.ExamID, &x.ExamTitle, &x.Subject, &x.Status, &x.Score, &x.MaxScore, &x.SubmittedAt, &x.PublishedAt) != nil {
+		if rows.Scan(&x.AttemptID, &x.ExamID, &x.ExamTitle, &x.Subject, &x.Status, &x.Score, &x.MaxScore, &x.SubmittedAt, &x.PublishedAt, &x.IsFinal) != nil {
 			fail(w, 500, "Hasil ujian tidak dapat dimuat.")
 			return
 		}
 		x.Percent = percentage(x.Score, x.MaxScore)
-		x.IsFinal = x.Status == "graded" || h.noEssay(r, x.AttemptID)
 		out = append(out, x)
+	}
+	if rows.Err() != nil {
+		fail(w, 500, "Hasil ujian tidak dapat dimuat.")
+		return
 	}
 	success(w, out)
 }
@@ -85,7 +88,7 @@ func (h *Handler) getResult(w http.ResponseWriter, r *http.Request) {
 	}
 	var x resultRow
 	var owner, visibility string
-	err := h.pool.QueryRow(r.Context(), `SELECT a.id::text,e.id::text,e.title,s.name,a.student_id::text,u.full_name,a.status,coalesce(a.score,0),coalesce((SELECT sum(points) FROM exam_questions WHERE exam_id=e.id),0),a.submitted_at,e.results_published_at,e.result_visibility,e.owner_id::text FROM exam_attempts a JOIN exams e ON e.id=a.exam_id JOIN subjects s ON s.id=e.subject_id JOIN users u ON u.id=a.student_id WHERE a.id=$1::uuid`, id).Scan(&x.AttemptID, &x.ExamID, &x.ExamTitle, &x.Subject, &x.StudentID, &x.StudentName, &x.Status, &x.Score, &x.MaxScore, &x.SubmittedAt, &x.PublishedAt, &visibility, &owner)
+	err := h.pool.QueryRow(r.Context(), `SELECT a.id::text,e.id::text,e.title,s.name,a.student_id::text,u.full_name,a.status,coalesce(a.score,0),coalesce((SELECT sum(points) FROM exam_questions WHERE exam_id=e.id),0),a.submitted_at,e.results_published_at,e.result_visibility,e.owner_id::text,(a.status='graded' OR NOT EXISTS (SELECT 1 FROM attempt_questions aq JOIN questions q ON q.id=aq.question_id WHERE aq.attempt_id=a.id AND q.question_type='essay')) FROM exam_attempts a JOIN exams e ON e.id=a.exam_id JOIN subjects s ON s.id=e.subject_id JOIN users u ON u.id=a.student_id WHERE a.id=$1::uuid`, id).Scan(&x.AttemptID, &x.ExamID, &x.ExamTitle, &x.Subject, &x.StudentID, &x.StudentName, &x.Status, &x.Score, &x.MaxScore, &x.SubmittedAt, &x.PublishedAt, &visibility, &owner, &x.IsFinal)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Hasil tidak ditemukan.")
 		return
@@ -95,7 +98,7 @@ func (h *Handler) getResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isStudent(p) {
-		if x.StudentID != p.ID || visibility == "hidden" || (x.PublishedAt == nil && visibility != "immediate") {
+		if x.StudentID != p.ID || x.Status == "in_progress" || visibility == "hidden" || (x.PublishedAt == nil && visibility != "immediate") {
 			fail(w, 404, "Hasil tidak ditemukan.")
 			return
 		}
@@ -104,7 +107,6 @@ func (h *Handler) getResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	x.Percent = percentage(x.Score, x.MaxScore)
-	x.IsFinal = x.Status == "graded" || h.noEssay(r, id)
 	success(w, x)
 }
 func (h *Handler) examResults(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +116,7 @@ func (h *Handler) examResults(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Ujian tidak ditemukan.")
 		return
 	}
-	rows, err := h.pool.Query(r.Context(), `SELECT a.id::text,e.id::text,e.title,s.name,a.student_id::text,u.full_name,a.status,coalesce(a.score,0),coalesce((SELECT sum(points) FROM exam_questions WHERE exam_id=e.id),0),a.submitted_at,e.results_published_at FROM exam_attempts a JOIN exams e ON e.id=a.exam_id JOIN subjects s ON s.id=e.subject_id JOIN users u ON u.id=a.student_id WHERE e.id=$1::uuid ORDER BY u.full_name,a.attempt_number`, examID)
+	rows, err := h.pool.Query(r.Context(), `SELECT a.id::text,e.id::text,e.title,s.name,a.student_id::text,u.full_name,a.status,coalesce(a.score,0),coalesce((SELECT sum(points) FROM exam_questions WHERE exam_id=e.id),0),a.submitted_at,e.results_published_at,(a.status='graded' OR NOT EXISTS (SELECT 1 FROM attempt_questions aq JOIN questions q ON q.id=aq.question_id WHERE aq.attempt_id=a.id AND q.question_type='essay')) FROM exam_attempts a JOIN exams e ON e.id=a.exam_id JOIN subjects s ON s.id=e.subject_id JOIN users u ON u.id=a.student_id WHERE e.id=$1::uuid ORDER BY u.full_name,a.attempt_number`, examID)
 	if err != nil {
 		fail(w, 500, "Hasil ujian tidak dapat dimuat.")
 		return
@@ -123,13 +125,16 @@ func (h *Handler) examResults(w http.ResponseWriter, r *http.Request) {
 	out := make([]resultRow, 0)
 	for rows.Next() {
 		var x resultRow
-		if rows.Scan(&x.AttemptID, &x.ExamID, &x.ExamTitle, &x.Subject, &x.StudentID, &x.StudentName, &x.Status, &x.Score, &x.MaxScore, &x.SubmittedAt, &x.PublishedAt) != nil {
+		if rows.Scan(&x.AttemptID, &x.ExamID, &x.ExamTitle, &x.Subject, &x.StudentID, &x.StudentName, &x.Status, &x.Score, &x.MaxScore, &x.SubmittedAt, &x.PublishedAt, &x.IsFinal) != nil {
 			fail(w, 500, "Hasil ujian tidak dapat dimuat.")
 			return
 		}
 		x.Percent = percentage(x.Score, x.MaxScore)
-		x.IsFinal = x.Status == "graded" || h.noEssay(r, x.AttemptID)
 		out = append(out, x)
+	}
+	if rows.Err() != nil {
+		fail(w, 500, "Hasil ujian tidak dapat dimuat.")
+		return
 	}
 	success(w, out)
 }
@@ -170,7 +175,11 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	var incomplete bool
 	err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM exam_attempts a WHERE a.exam_id=$1::uuid AND a.status='in_progress') OR EXISTS(SELECT 1 FROM exam_attempts a JOIN attempt_questions aq ON aq.attempt_id=a.id JOIN questions q ON q.id=aq.question_id LEFT JOIN grading_records g ON g.attempt_id=a.id AND g.question_id=q.id AND g.finalized_at IS NOT NULL WHERE a.exam_id=$1::uuid AND q.question_type='essay' AND g.id IS NULL)`, examID).Scan(&incomplete)
-	if err != nil || incomplete {
+	if err != nil {
+		fail(w, 500, "Status penilaian tidak dapat dimuat.")
+		return
+	}
+	if incomplete {
 		fail(w, 409, "Pastikan seluruh ujian selesai dan semua jawaban esai telah dinilai.")
 		return
 	}
@@ -229,11 +238,7 @@ func (h *Handler) authorized(r *http.Request, id string, p auth.Principal) bool 
 	err := h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM exams WHERE id=$1::uuid AND owner_id=$2::uuid)`, id, p.ID).Scan(&ok)
 	return err == nil && ok
 }
-func (h *Handler) noEssay(r *http.Request, attemptID string) bool {
-	var n int
-	err := h.pool.QueryRow(r.Context(), `SELECT count(*) FROM attempt_questions aq JOIN questions q ON q.id=aq.question_id WHERE aq.attempt_id=$1::uuid AND q.question_type='essay'`, attemptID).Scan(&n)
-	return err == nil && n == 0
-}
+
 func percentage(score, max float64) float64 {
 	if max <= 0 {
 		return 0

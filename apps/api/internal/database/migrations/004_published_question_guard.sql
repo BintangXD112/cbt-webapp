@@ -1,4 +1,5 @@
 -- +goose Up
+-- +goose StatementBegin
 CREATE FUNCTION prevent_published_question_edit() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     target_question_id uuid;
@@ -21,6 +22,7 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+-- +goose StatementEnd
 CREATE TRIGGER questions_guard_published_edit
     BEFORE UPDATE OR DELETE ON questions
     FOR EACH ROW EXECUTE FUNCTION prevent_published_question_edit();

@@ -6,7 +6,6 @@ services:
       API_ADDR: :8080
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the Aiven PostgreSQL connection string}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
-      SESSION_SECRET: ${SESSION_SECRET}
       SESSION_TTL: ${SESSION_TTL:-12h}
     ports: ["8080:8080"]
   web:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -20,21 +21,27 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 // OpenWithLimits creates a bounded pool. Serverless functions should use a small
 // per-instance limit because the platform may run many instances concurrently.
 func OpenWithLimits(ctx context.Context, url string, maxConns, minConns int32) (*pgxpool.Pool, error) {
-	cfg, err := pgxpool.ParseConfig(url)
+	pool, err := NewPool(ctx, url, maxConns, minConns)
 	if err != nil {
-		return nil, fmt.Errorf("parse database URL: %w", err)
-	}
-	cfg.MaxConns = maxConns
-	cfg.MinConns = minConns
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("create database pool: %w", err)
+		return nil, err
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
 	return pool, nil
+}
+
+// NewPool creates a lazy pool so a transient cold-start outage can recover.
+func NewPool(ctx context.Context, url string, maxConns, minConns int32) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("invalid database URL")
+	}
+	cfg.MaxConns = maxConns
+	cfg.MinConns = minConns
+	cfg.ConnConfig.ConnectTimeout = 3 * time.Second
+	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {

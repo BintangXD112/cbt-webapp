@@ -8,10 +8,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net"
+	"io"
+	"mime"
 	"net/http"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"cbt-platform/apps/api/internal/config"
@@ -47,13 +48,13 @@ func CurrentPrincipal(r *http.Request) (Principal, bool) {
 }
 
 type Handler struct {
-	pool    *pgxpool.Pool
-	cfg     config.Config
-	limiter *loginLimiter
+	pool            *pgxpool.Pool
+	cfg             config.Config
+	passwordWorkers chan struct{}
 }
 
 func New(pool *pgxpool.Pool, cfg config.Config) *Handler {
-	return &Handler{pool: pool, cfg: cfg, limiter: &loginLimiter{attempts: map[string][]time.Time{}}}
+	return &Handler{pool: pool, cfg: cfg, passwordWorkers: make(chan struct{}, 4)}
 }
 
 func (h *Handler) Register(r chi.Router) {
@@ -62,8 +63,9 @@ func (h *Handler) Register(r chi.Router) {
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
-	if !h.limiter.allow(clientIP(r)) {
-		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "Terlalu banyak percobaan masuk. Coba lagi beberapa menit.")
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Gunakan application/json.")
 		return
 	}
 	var in struct {
@@ -71,13 +73,22 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || strings.TrimSpace(in.Username) == "" || len(in.Password) < 1 || len(in.Password) > 1024 {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var trailing any
+	if err := decoder.Decode(&in); err != nil || decoder.Decode(&trailing) != io.EOF ||
+		strings.TrimSpace(in.Username) == "" || len(in.Username) > 128 || len(in.Password) < 1 || len(in.Password) > 1024 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Data masuk tidak valid.")
+		return
+	}
+	username := strings.ToLower(strings.TrimSpace(in.Username))
+	if !h.checkLoginLimit(w, r, "network", h.clientNetwork(r), "1 minute", 600, 60) ||
+		!h.checkLoginLimit(w, r, "account", username, "15 minutes", 8, 900) {
 		return
 	}
 	var p Principal
 	var passwordHash string
-	err := h.pool.QueryRow(r.Context(), `SELECT u.id::text,u.username,u.full_name,u.password_hash FROM users u WHERE lower(u.username)=lower($1) AND u.is_active`, strings.TrimSpace(in.Username)).Scan(&p.ID, &p.Username, &p.FullName, &passwordHash)
+	err = h.pool.QueryRow(r.Context(), `SELECT u.id::text,u.username,u.full_name,u.password_hash FROM users u WHERE lower(u.username)=lower($1) AND u.is_active`, username).Scan(&p.ID, &p.Username, &p.FullName, &passwordHash)
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 500, "internal_error", "Terjadi kesalahan pada server.")
@@ -86,7 +97,13 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		passwordHash = dummyPasswordHash
 	}
+	select {
+	case h.passwordWorkers <- struct{}{}:
+	case <-r.Context().Done():
+		return
+	}
 	passwordOK := security.VerifyPassword(passwordHash, in.Password)
+	<-h.passwordWorkers
 	if !found || !passwordOK {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Nama pengguna atau kata sandi salah.")
 		return
@@ -128,10 +145,22 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	// Serialize with deactivation and password resets so a stale login cannot
+	// insert a session after the administrator has revoked existing sessions.
+	var verifiedID string
+	err = tx.QueryRow(r.Context(), `SELECT id::text FROM users WHERE id=$1::uuid AND password_hash=$2 AND is_active FOR SHARE`, p.ID, passwordHash).Scan(&verifiedID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Nama pengguna atau kata sandi salah.")
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "internal_error", "Terjadi kesalahan pada server.")
+		return
+	}
 	var sessionID string
 	err = tx.QueryRow(r.Context(), `INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1::uuid,$2,$3,$4) RETURNING id::text`, p.ID, tokenHash[:], csrfHash[:], expires).Scan(&sessionID)
 	if err == nil {
-		_, err = tx.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata) VALUES($1::uuid,'auth.login','session',$2::uuid,jsonb_build_object('session_id',$3))`, p.ID, sessionID, sessionID)
+		_, err = tx.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata) VALUES($1::uuid,'auth.login','session',$2::uuid,jsonb_build_object('session_id',$3::text))`, p.ID, sessionID, sessionID)
 	}
 	if err != nil || tx.Commit(r.Context()) != nil {
 		writeError(w, 500, "internal_error", "Terjadi kesalahan pada server.")
@@ -178,6 +207,10 @@ func (h *Handler) RequireSession(next http.Handler) http.Handler {
 			p.Roles = append(p.Roles, role)
 		}
 		rows.Close()
+		if rows.Err() != nil {
+			writeError(w, 500, "internal_error", "Terjadi kesalahan pada server.")
+			return
+		}
 		if len(p.Roles) == 0 {
 			writeError(w, 401, "unauthorized", "Silakan masuk kembali.")
 			return
@@ -283,54 +316,15 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
 }
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		return host
-	}
-	return r.RemoteAddr
-}
-
-type loginLimiter struct {
-	mu       sync.Mutex
-	attempts map[string][]time.Time
-	checks   uint64
-}
-
-func (l *loginLimiter) allow(key string) bool {
-	now := time.Now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.checks++
-	if l.checks%1024 == 0 {
-		for ip, entries := range l.attempts {
-			live := entries[:0]
-			for _, t := range entries {
-				if now.Sub(t) < 15*time.Minute {
-					live = append(live, t)
-				}
-			}
-			if len(live) == 0 {
-				delete(l.attempts, ip)
-			} else {
-				l.attempts[ip] = live
-			}
-		}
-	}
-	_, existed := l.attempts[key]
-	if !existed && len(l.attempts) >= 100000 {
+func (h *Handler) checkLoginLimit(w http.ResponseWriter, r *http.Request, scope, key, window string, limit, retrySeconds int) bool {
+	allowed, err := h.consumeLogin(r.Context(), scope, key, window, limit)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "login_unavailable", "Layanan masuk sementara tidak tersedia.")
 		return false
 	}
-	recent := l.attempts[key][:0]
-	for _, t := range l.attempts[key] {
-		if now.Sub(t) < 15*time.Minute {
-			recent = append(recent, t)
-		}
+	if !allowed {
+		w.Header().Set("Retry-After", strconv.Itoa(retrySeconds))
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "Terlalu banyak percobaan masuk. Coba lagi beberapa menit.")
 	}
-	if len(recent) >= 8 {
-		l.attempts[key] = recent
-		return false
-	}
-	l.attempts[key] = append(recent, now)
-	return true
+	return allowed
 }
