@@ -33,7 +33,7 @@ func Process(ctx context.Context, pool *pgxpool.Pool) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `UPDATE exams SET status=CASE WHEN status='scheduled' THEN 'active' ELSE 'ended' END,updated_at=now() WHERE (status='scheduled' AND starts_at<=now() AND ends_at>now()) OR (status IN ('scheduled','active') AND ends_at<=now()) RETURNING id::text,status`)
+	rows, err := tx.Query(ctx, `UPDATE exams SET status=CASE WHEN ends_at<=now() THEN 'ended' ELSE 'active' END,updated_at=now() WHERE (status='scheduled' AND starts_at<=now() AND ends_at>now()) OR (status IN ('scheduled','active') AND ends_at<=now()) RETURNING id::text,status`)
 	if err != nil {
 		return err
 	}
@@ -53,9 +53,12 @@ func Process(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	rows.Close()
 	for _, x := range items {
-		if _, err = tx.Exec(ctx, `INSERT INTO audit_logs(action,entity_type,entity_id,metadata) VALUES($1,'exam',$2::uuid,jsonb_build_object('status',$3))`, "system.exam."+x.status, x.id, x.status); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO audit_logs(action,entity_type,entity_id,metadata) VALUES($1,'exam',$2::uuid,jsonb_build_object('status',$3::text))`, "system.exam."+x.status, x.id, x.status); err != nil {
 			return err
 		}
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM login_rate_limits WHERE expires_at<=now()`); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

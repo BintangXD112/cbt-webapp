@@ -1,0 +1,76 @@
+.exam-shell { min-height: 100dvh; }
+.exam-top {
+  position: sticky; top: 0; z-index: 3; min-height: 68px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 13px;
+  padding: 9px max(14px, calc((100vw - 1160px) / 2)); border-bottom: 1px solid var(--line); background: var(--paper);
+}
+.exam-heading h1 { font-size: 1rem; line-height: 1.3; }
+.exam-heading span { color: var(--muted); font-size: .8125rem; }
+.timer { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--green-hover); background: var(--pale); }
+.timer span { display: block; font-size: .7rem; line-height: 1.2; }
+.timer strong { display: block; font-size: 1.125rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.timer-urgent { color: var(--warn); background: var(--warn-bg); border-color: #e9d0a8; }
+.exam-body { max-width: 1192px; margin-inline: auto; padding: 0 16px 40px; }
+.exam-subbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; padding: 10px 1px; color: var(--muted); font-size: .8125rem; }
+.connection, .save-state { display: inline-flex; gap: 6px; align-items: center; }
+.connection, .save-state > svg { color: var(--green); }
+.disconnected, .disconnected > svg { color: var(--warn); }
+.exam-notices .feedback, .exam-notices > button { margin-bottom: 9px; }
+.time-notice { padding: 8px 10px; margin-bottom: 9px; background: var(--warn-bg); color: var(--warn); border-radius: var(--control-radius); font-size: .875rem; }
+.exam-layout { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 14px; align-items: start; }
+.question-card, .exam-sidebar { padding: clamp(14px, 3vw, 26px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow); }
+.question-card { min-height: 400px; display: flex; flex-direction: column; }
+.question-meta { display: flex; align-items: start; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
+.question-meta h2, .exam-sidebar h2 { font-size: 1rem; }
+.question-meta h2 { scroll-margin-top: 94px; }
+.question-meta span, .exam-sidebar p, .question-status span { color: var(--muted); font-size: .8125rem; }
+.question-text { margin: clamp(12px, 3vw, 24px) 0; max-width: 72ch; font-size: clamp(1rem, 2vw, 1.2rem); line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.options { min-width: 0; display: grid; gap: 8px; }
+.options legend, .essay-label { margin-bottom: 8px; font-weight: 650; font-size: .875rem; }
+.option { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 9px; min-height: 48px; padding: 8px 10px; border: 1px solid var(--control-line); border-radius: var(--control-radius); cursor: pointer; overflow-wrap: anywhere; }
+.option:hover, .option.selected { border-color: var(--focus); background: var(--pale); }
+.option:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.option-letter { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--line); border-radius: 5px; font-weight: 650; font-size: .75rem; }
+.essay-label { display: grid; gap: 6px; }
+.essay-label textarea { font-weight: 400; }
+.question-status, .question-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 7px; margin-top: 12px; }
+.question-actions { margin: auto 0 0; padding-top: 16px; }
+.review-toggle[aria-pressed="true"] { color: var(--warn); background: var(--warn-bg); border-color: #d5b98a; }
+.exam-sidebar { position: sticky; top: 82px; }
+.exam-sidebar p { margin: 5px 0; }
+.exam-progress { display: block; appearance: none; width: 100%; height: 7px; margin: 7px 0 13px; border: 0; border-radius: 6px; overflow: hidden; background: var(--pale); }
+.exam-progress::-webkit-progress-bar { background: var(--pale); }
+.exam-progress::-webkit-progress-value { background: var(--green); border-radius: 6px; }
+.exam-progress::-moz-progress-bar { background: var(--green); border-radius: 6px; }
+.question-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; max-height: 48dvh; overflow: auto; padding: 4px; margin-inline: -4px; }
+.question-grid button { position: relative; min-height: 44px; border: 1px solid var(--control-line); border-radius: 6px; background: var(--paper); color: var(--muted); font-size: .8rem; font-weight: 650; }
+.question-grid button.answered { background: var(--pale); color: var(--green-hover); }
+.question-grid button.marked { border-color: #a37634; }
+.question-grid button.current { outline: 2px solid var(--green); outline-offset: -2px; color: var(--green-hover); }
+.question-grid button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 2px; }
+.question-grid button svg { position: absolute; top: 2px; right: 2px; color: var(--warn); }
+.grid-legend { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); font-size: .75rem; margin: 10px 0 14px; }
+.grid-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.grid-legend i { width: 11px; height: 11px; border: 1px solid var(--control-line); border-radius: 3px; }
+.grid-legend .legend-current { border: 2px solid var(--green); }
+.grid-legend .legend-answered { background: var(--pale); }
+.finish-button { width: 100%; }
+.exam-loading { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 100dvh; padding: 20px; text-align: center; }
+.exam-loading h1 { font-size: 1.65rem; }
+.exam-loading p { color: var(--muted); }
+.exam-loading .state-card { width: min(100%, 460px); }
+@media (max-width: 780px) {
+  .exam-layout { grid-template-columns: minmax(0, 1fr); }
+  .exam-sidebar { position: static; }
+  .question-grid { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); max-height: 220px; }
+}
+@media (max-width: 450px) {
+  .exam-top { gap: 8px; min-height: 62px; }
+  .exam-top .brand-mark { width: 32px; height: 32px; }
+  .exam-heading h1 { font-size: .875rem; }
+  .timer { gap: 5px; padding: 5px 6px; }
+  .timer strong { font-size: 1rem; }
+  .timer svg { width: 15px; }
+  .exam-body { padding-inline: 10px; }
+  .question-actions button { flex: 1; min-width: min(124px, 100%); padding-inline: 7px; }
+}

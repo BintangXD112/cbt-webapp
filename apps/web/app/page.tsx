@@ -1,16 +1,30 @@
-import { BookOpenCheck, CalendarDays, ClipboardList, GraduationCap, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, CalendarDays, ClipboardList, ShieldCheck } from "lucide-react";
+import { Brand } from "./ui";
 
-const items = [
-  { icon: CalendarDays, title: "Jadwal ujian", text: "Pantau jadwal dan persiapan ujian sekolah." },
-  { icon: ClipboardList, title: "Bank soal", text: "Kelola soal secara terstruktur per mata pelajaran." },
-  { icon: ShieldCheck, title: "Pelaksanaan tertib", text: "Jawaban tersimpan dan waktu ujian dikelola server." },
+const features = [
+  { icon: CalendarDays, title: "Jadwal ujian", text: "Siswa dapat memeriksa jadwal dan melanjutkan ujian yang sedang dikerjakan." },
+  { icon: ClipboardList, title: "Persiapan soal", text: "Guru dapat menyiapkan soal dan jadwal sesuai mata pelajaran." },
+  { icon: ShieldCheck, title: "Pemantauan", text: "Pengawas dapat memeriksa status peserta saat ujian berlangsung." },
 ];
 
 export default function Home() {
   return <main className="shell">
-    <header className="topbar"><a className="brand" href="#"><span className="brand-mark"><BookOpenCheck size={21}/></span><span>ruang<span className="brand-accent">ujian</span></span></a><span className="secure"><ShieldCheck size={15}/> Portal sekolah</span></header>
-    <section className="hero"><div className="hero-copy"><p className="eyebrow">PLATFORM UJIAN SEKOLAH</p><h1>Belajar terarah.<br/><span>Ujian lebih tenang.</span></h1><p className="lead">Satu ruang untuk persiapan, pelaksanaan, dan evaluasi ujian yang tertib dan mudah diakses.</p><a className="primary" href="/login">Masuk ke akun <span aria-hidden>→</span></a><p className="help">Siswa, guru, atau administrator? Gunakan akun sekolah Anda.</p></div><div className="hero-art" aria-hidden><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-card"><div className="art-icon"><GraduationCap size={31}/></div><div className="art-lines"><i/><i/><i/></div><div className="art-check">✓</div></div><div className="art-dot dot-one"/><div className="art-dot dot-two"/></div></section>
-    <section className="features" aria-label="Fitur platform">{items.map(({icon: Icon,title,text})=><article className="feature" key={title}><span className="feature-icon"><Icon size={19}/></span><div><h2>{title}</h2><p>{text}</p></div></article>)}</section>
-    <footer><span>© {new Date().getFullYear()} Ruang Ujian</span><span>Dirancang untuk kegiatan belajar yang lebih baik.</span></footer>
+    <header className="topbar"><Brand /><span className="secure">Portal sekolah</span></header>
+    <section className="hero">
+      <div>
+        <h1>Portal ujian <span>sekolah</span></h1>
+        <p className="lead">Siapkan, kerjakan, dan pantau ujian sekolah di Ruang Ujian.</p>
+        <Link className="primary" href="/login">Masuk <ArrowRight size={18} aria-hidden="true" /></Link>
+        <p className="help">Gunakan akun yang diberikan oleh sekolah.</p>
+      </div>
+      <aside className="home-note"><span className="feature-icon"><ClipboardList size={21} aria-hidden="true" /></span>
+        <h2>Sebelum mulai ujian</h2><p>Periksa jadwal, pastikan koneksi stabil, dan ikuti arahan pengawas.</p>
+      </aside>
+    </section>
+    <section className="features" aria-label="Fitur Ruang Ujian">{features.map(({ icon: Icon, title, text }) => <article className="feature" key={title}>
+      <span className="feature-icon"><Icon size={19} aria-hidden="true" /></span><div><h2>{title}</h2><p>{text}</p></div>
+    </article>)}</section>
+    <footer className="site-footer">© {new Date().getFullYear()} Ruang Ujian</footer>
   </main>;
 }

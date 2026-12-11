@@ -29,13 +29,6 @@ var (
 // Handler adapts the existing Chi application to Vercel's Go function runtime.
 // The initialized pool is reused for warm invocations in the same function instance.
 func Handler(w http.ResponseWriter, r *http.Request) {
-	initOnce.Do(initialize)
-	if initErr != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "API initialization failed"})
-		logger.Error("Vercel function initialization failed", "error", initErr)
-		return
-	}
-
 	// The Vercel project rewrites /api/v1/* to this single function and passes
 	// the original path in a private query parameter.
 	if originalPath := r.URL.Query().Get("__vercel_path"); strings.HasPrefix(originalPath, "/") {
@@ -44,6 +37,20 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		r.URL.Path = originalPath
 		r.URL.RawPath = ""
 		r.URL.RawQuery = query.Encode()
+	}
+
+	// Liveness is independent of database and deployment configuration.
+	if r.URL.Path == "/healthz" && r.Method == http.MethodGet {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		return
+	}
+
+	initOnce.Do(initialize)
+	if initErr != nil {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+		return
 	}
 
 	if r.URL.Path == "/api/v1/internal/cron" {
@@ -57,18 +64,20 @@ func initialize() {
 	var cfg config.Config
 	cfg, initErr = config.Load()
 	if initErr != nil {
+		logger.Error("Vercel function configuration failed", "error", initErr)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	pool, initErr = database.OpenWithLimits(ctx, cfg.DatabaseURL, 5, 0)
+	pool, initErr = database.NewPool(context.Background(), cfg.DatabaseURL, 5, 0)
 	if initErr != nil {
+		logger.Error("Vercel function pool configuration failed", "error", initErr)
 		return
 	}
 	app = httpserver.New(pool, cfg, logger)
 }
 
 func handleCron(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	secret := os.Getenv("CRON_SECRET")
 	authorization := r.Header.Get("Authorization")
 	expected := "Bearer " + secret

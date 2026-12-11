@@ -29,8 +29,10 @@ func (h *Handler) Register(r chi.Router, session func(http.Handler) http.Handler
 			r.Use(auth.RequireRoles("super_admin", "admin"))
 			r.Get("/", h.listUsers)
 			r.Post("/", h.createUser)
+			r.Post("/import.csv", h.importStudents)
 			r.Get("/{id}", h.getUser)
 			r.Patch("/{id}", h.updateUser)
+			r.Post("/{id}/password", h.resetPassword)
 			r.Delete("/{id}", h.deactivateUser)
 		})
 		r.Route("/classes", func(r chi.Router) {
@@ -140,8 +142,8 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := auth.CurrentPrincipal(r)
-	if in.Role == "super_admin" && !hasRole(p, "super_admin") {
-		fail(w, 403, "Hanya super admin yang dapat membuat super admin.")
+	if (in.Role == "super_admin" || in.Role == "admin") && !hasRole(p, "super_admin") {
+		fail(w, 403, "Hanya super admin yang dapat membuat akun administrator.")
 		return
 	}
 	hash, err := security.HashPassword(in.Password)
@@ -177,7 +179,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	successStatus(w, 201, map[string]string{"id": id})
 }
 func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := strings.ToLower(chi.URLParam(r, "id"))
 	if !validUUID(id) {
 		fail(w, 400, "ID pengguna tidak valid.")
 		return
@@ -210,6 +212,9 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if !canManageUser(w, r, tx, p, id) {
+		return
+	}
 	tag, err := tx.Exec(r.Context(), `UPDATE users SET email=CASE WHEN $2 THEN NULLIF($3,'') ELSE email END,full_name=COALESCE($4,full_name),is_active=COALESCE($5,is_active),updated_at=now() WHERE id=$1::uuid`, id, in.Email != nil, value(in.Email), trimPtr(in.Name), in.Active)
 	if err != nil {
 		conflictOrFail(w, err)
@@ -238,7 +243,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) deactivateUser(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1024)
-	id := chi.URLParam(r, "id")
+	id := strings.ToLower(chi.URLParam(r, "id"))
 	if !validUUID(id) {
 		fail(w, 400, "ID pengguna tidak valid.")
 		return
@@ -254,6 +259,9 @@ func (h *Handler) deactivateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if !canManageUser(w, r, tx, p, id) {
+		return
+	}
 	tag, err := tx.Exec(r.Context(), `UPDATE users SET is_active=false,updated_at=now() WHERE id=$1::uuid AND is_active`, id)
 	if err != nil {
 		fail(w, 500, "Terjadi kesalahan pada server.")

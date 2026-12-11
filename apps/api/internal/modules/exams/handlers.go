@@ -31,6 +31,7 @@ func (h *Handler) Register(r chi.Router, session func(http.Handler) http.Handler
 		r.Post("/exams/{id}/publish", h.publish)
 		r.Post("/exams/{id}/unpublish", h.unpublish)
 		r.Post("/exams/{id}/cancel", h.cancel)
+		r.Post("/exams/{id}/archive", h.archive)
 	})
 }
 
@@ -280,6 +281,7 @@ func (h *Handler) assign(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) publish(w http.ResponseWriter, r *http.Request)   { h.transition(w, r, "publish") }
 func (h *Handler) unpublish(w http.ResponseWriter, r *http.Request) { h.transition(w, r, "unpublish") }
 func (h *Handler) cancel(w http.ResponseWriter, r *http.Request)    { h.transition(w, r, "cancel") }
+func (h *Handler) archive(w http.ResponseWriter, r *http.Request)   { h.transition(w, r, "archive") }
 func (h *Handler) transition(w http.ResponseWriter, r *http.Request, action string) {
 	id := chi.URLParam(r, "id")
 	p, _ := auth.CurrentPrincipal(r)
@@ -370,8 +372,33 @@ func (h *Handler) transition(w http.ResponseWriter, r *http.Request, action stri
 			return
 		}
 		next = "cancelled"
+	case "archive":
+		if status == "archived" {
+			success(w, map[string]string{"status": status})
+			return
+		}
+		var canArchive bool
+		err = tx.QueryRow(r.Context(), `SELECT status='cancelled' OR
+    (status='ended' AND (result_visibility='hidden' OR results_published_at IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM exam_attempts WHERE exam_id=exams.id AND status='in_progress')
+     AND NOT EXISTS (
+         SELECT 1 FROM exam_attempts a JOIN attempt_questions aq ON aq.attempt_id=a.id
+         JOIN questions q ON q.id=aq.question_id
+         LEFT JOIN grading_records g ON g.attempt_id=a.id AND g.question_id=q.id AND g.finalized_at IS NOT NULL
+         WHERE a.exam_id=exams.id AND a.status IN ('submitted','expired') AND q.question_type='essay' AND g.id IS NULL
+     ))
+    FROM exams WHERE id=$1::uuid`, id).Scan(&canArchive)
+		if err != nil {
+			fail(w, 500, "Status ujian tidak dapat diperbarui.")
+			return
+		}
+		if !canArchive {
+			fail(w, 409, "Arsipkan ujian yang dibatalkan atau ujian selesai dengan penilaian tuntas dan hasil diterbitkan atau tersembunyi.")
+			return
+		}
+		next = "archived"
 	}
-	_, err = tx.Exec(r.Context(), `UPDATE exams SET status=$2,published_at=CASE WHEN $2 IN ('scheduled','active') THEN now() ELSE NULL END,updated_at=now() WHERE id=$1::uuid`, id, next)
+	_, err = tx.Exec(r.Context(), `UPDATE exams SET status=$2,published_at=CASE WHEN $2 IN ('scheduled','active') THEN now() WHEN $2='archived' THEN published_at ELSE NULL END,updated_at=now() WHERE id=$1::uuid`, id, next)
 	if err != nil {
 		fail(w, 500, "Status ujian tidak dapat diperbarui.")
 		return

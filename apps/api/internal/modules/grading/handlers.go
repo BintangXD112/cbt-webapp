@@ -12,6 +12,7 @@ import (
 	"cbt-platform/apps/api/internal/modules/auth"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -50,7 +51,7 @@ type essayAttempt struct {
 
 func (h *Handler) pending(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.CurrentPrincipal(r)
-	rows, err := h.pool.Query(r.Context(), `SELECT a.id::text,a.exam_id::text,e.title,u.id::text,u.full_name,a.status,a.submitted_at,count(*)::int FROM exam_attempts a JOIN exams e ON e.id=a.exam_id JOIN users u ON u.id=a.student_id JOIN attempt_questions aq ON aq.attempt_id=a.id JOIN questions q ON q.id=aq.question_id LEFT JOIN grading_records g ON g.attempt_id=a.id AND g.question_id=q.id AND g.finalized_at IS NOT NULL WHERE a.status IN ('submitted','expired') AND q.question_type='essay' AND ($1 OR e.owner_id=$2::uuid) AND g.id IS NULL GROUP BY a.id,e.id,u.id ORDER BY a.submitted_at NULLS LAST`, adminRole(p), p.ID)
+	rows, err := h.pool.Query(r.Context(), `SELECT a.id::text,a.exam_id::text,e.title,u.id::text,u.full_name,a.status,a.submitted_at,count(*)::int FROM exam_attempts a JOIN exams e ON e.id=a.exam_id JOIN users u ON u.id=a.student_id JOIN attempt_questions aq ON aq.attempt_id=a.id JOIN questions q ON q.id=aq.question_id LEFT JOIN grading_records g ON g.attempt_id=a.id AND g.question_id=q.id AND g.finalized_at IS NOT NULL WHERE a.status IN ('submitted','expired') AND q.question_type='essay' AND ($1 OR e.owner_id=$2::uuid) AND g.finalized_at IS NULL AND e.status<>'archived' GROUP BY a.id,e.id,u.id ORDER BY a.submitted_at NULLS LAST`, adminRole(p), p.ID)
 	if err != nil {
 		fail(w, 500, "Daftar penilaian tidak dapat dimuat.")
 		return
@@ -66,6 +67,10 @@ func (h *Handler) pending(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		items = append(items, map[string]any{"attempt_id": id, "exam_id": examID, "exam_title": title, "student_id": studentID, "student_name": name, "status": status, "submitted_at": submitted, "essays_pending": pending})
+	}
+	if rows.Err() != nil {
+		fail(w, 500, "Daftar penilaian tidak dapat dimuat.")
+		return
 	}
 	success(w, items)
 }
@@ -85,11 +90,11 @@ func (h *Handler) getAttempt(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) loadAttempt(r *http.Request, id string, p auth.Principal) (essayAttempt, error) {
 	var x essayAttempt
-	err := h.pool.QueryRow(r.Context(), `SELECT a.id::text,a.exam_id::text,e.title,u.id::text,u.full_name,a.status,a.submitted_at FROM exam_attempts a JOIN exams e ON e.id=a.exam_id JOIN users u ON u.id=a.student_id WHERE a.id=$1::uuid AND ($2 OR e.owner_id=$3::uuid)`, id, adminRole(p), p.ID).Scan(&x.ID, &x.ExamID, &x.ExamTitle, &x.StudentID, &x.StudentName, &x.Status, &x.SubmittedAt)
+	err := h.pool.QueryRow(r.Context(), `SELECT a.id::text,a.exam_id::text,e.title,u.id::text,u.full_name,a.status,a.submitted_at FROM exam_attempts a JOIN exams e ON e.id=a.exam_id JOIN users u ON u.id=a.student_id WHERE a.id=$1::uuid AND a.status IN ('submitted','expired','graded') AND ($2 OR e.owner_id=$3::uuid)`, id, adminRole(p), p.ID).Scan(&x.ID, &x.ExamID, &x.ExamTitle, &x.StudentID, &x.StudentName, &x.Status, &x.SubmittedAt)
 	if err != nil {
 		return x, err
 	}
-	rows, err := h.pool.Query(r.Context(), `SELECT q.id::text,q.content,sa.answer,eq.points,g.points_awarded,g.feedback,g.finalized_at FROM attempt_questions aq JOIN questions q ON q.id=aq.question_id JOIN exam_attempts a ON a.id=aq.attempt_id JOIN exam_questions eq ON eq.exam_id=a.exam_id AND eq.question_id=q.id LEFT JOIN student_answers sa ON sa.attempt_id=a.id AND sa.question_id=q.id LEFT JOIN grading_records g ON g.attempt_id=a.id AND g.question_id=q.id WHERE a.id=$1::uuid AND q.question_type='essay' ORDER BY aq.position`, id)
+	rows, err := h.pool.Query(r.Context(), `SELECT q.id::text,q.content,sa.answer,eq.points,g.points_awarded,coalesce(g.feedback,''),g.finalized_at FROM attempt_questions aq JOIN questions q ON q.id=aq.question_id JOIN exam_attempts a ON a.id=aq.attempt_id JOIN exam_questions eq ON eq.exam_id=a.exam_id AND eq.question_id=q.id LEFT JOIN student_answers sa ON sa.attempt_id=a.id AND sa.question_id=q.id LEFT JOIN grading_records g ON g.attempt_id=a.id AND g.question_id=q.id WHERE a.id=$1::uuid AND q.question_type='essay' ORDER BY aq.position`, id)
 	if err != nil {
 		return x, err
 	}
@@ -155,6 +160,7 @@ func (h *Handler) saveGrade(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Nilai tidak dapat disimpan.")
 		return
 	}
+	isNew := errors.Is(err, pgx.ErrNoRows)
 	var finalizedAt any
 	if in.Finalized {
 		var now time.Time
@@ -164,7 +170,7 @@ func (h *Handler) saveGrade(w http.ResponseWriter, r *http.Request) {
 		}
 		finalizedAt = now
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	if isNew {
 		err = tx.QueryRow(r.Context(), `INSERT INTO grading_records(attempt_id,question_id,grader_id,points_awarded,feedback,finalized_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6) RETURNING id::text`, attemptID, qid, p.ID, in.Points, strings.TrimSpace(in.Feedback), finalizedAt).Scan(&recordID)
 	} else {
 		if _, err = tx.Exec(r.Context(), `INSERT INTO grading_record_revisions(grading_record_id,grader_id,old_points,old_feedback,new_points,new_feedback,finalized) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7)`, recordID, p.ID, *oldPoints, oldFeedback, in.Points, strings.TrimSpace(in.Feedback), in.Finalized); err == nil {
@@ -192,10 +198,15 @@ func (h *Handler) saveGrade(w http.ResponseWriter, r *http.Request) {
 		nextStatus = "graded"
 	}
 	if _, err = tx.Exec(r.Context(), `UPDATE exam_attempts SET score=$2,status=$3,updated_at=now() WHERE id=$1::uuid`, attemptID, total, nextStatus); err == nil {
-		_, err = tx.Exec(r.Context(), `UPDATE exams SET results_published_at=NULL WHERE id=$1::uuid`, examID)
+		var tag pgconn.CommandTag
+		tag, err = tx.Exec(r.Context(), `UPDATE exams SET results_published_at=NULL WHERE id=$1::uuid AND status<>'archived'`, examID)
+		if err == nil && tag.RowsAffected() == 0 {
+			fail(w, 409, "Nilai ujian yang diarsipkan tidak dapat diubah.")
+			return
+		}
 	}
 	if err == nil {
-		_, err = tx.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata) VALUES($1::uuid,'grading.saved','attempt',$2::uuid,jsonb_build_object('question_id',$3,'points',$4,'finalized',$5))`, p.ID, attemptID, qid, in.Points, in.Finalized)
+		_, err = tx.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,metadata) VALUES($1::uuid,'grading.saved','attempt',$2::uuid,jsonb_build_object('question_id',$3::text,'points',$4::double precision,'finalized',$5::boolean))`, p.ID, attemptID, qid, in.Points, in.Finalized)
 	}
 	if err != nil {
 		fail(w, 500, "Nilai tidak dapat diperbarui.")

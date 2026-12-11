@@ -1,29 +1,146 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
-import { AlertCircle, BookOpenCheck, Check, ChevronLeft, ChevronRight, Clock3, Flag, LoaderCircle, Wifi, WifiOff } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { AlertCircle, Check, ChevronLeft, ChevronRight, Clock3, Flag, Maximize, Send, Wifi, WifiOff } from "lucide-react";
+import { Brand, ConfirmDialog, Feedback, LoadingState } from "../../ui";
+import { useAttempt } from "./use-attempt";
 
-const api=process.env.NEXT_PUBLIC_API_URL??"/api/v1";
-type Option={id:string;content:{text?:string};number:number};type Question={id:string;number:number;question_type:"single_choice"|"essay";content:{text?:string};points:number;marked_for_review:boolean;options:Option[]};type Answer={option_id?:string;text?:string};type Attempt={id:string;exam_id:string;title:string;subject_name:string;status:string;started_at:string;deadline_at:string;server_time:string;require_fullscreen:boolean;log_focus_changes:boolean;log_clipboard:boolean;questions:Question[];answers:{question_id:string;answer:Answer;version:number}[]};
-const contentText=(v:{text?:string})=>v?.text??"";
-
-export default function ExamAttemptPage(){const params=useParams<{attemptId:string}>();const router=useRouter();const [attempt,setAttempt]=useState<Attempt|null>(null);const [answers,setAnswers]=useState<Record<string,Answer>>({});const [index,setIndex]=useState(0);const [review,setReview]=useState<Record<string,boolean>>({});const [save,setSave]=useState<Record<string,"saving"|"saved"|"error">>({});const [remaining,setRemaining]=useState(0);const [online,setOnline]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const versions=useRef<Record<string,number>>({});const latest=useRef<Record<string,number>>({});const dirty=useRef<Record<string,Answer>>({});const timers=useRef<Record<string,ReturnType<typeof setTimeout>>>({});const offset=useRef(0);const mounted=useRef(true);
- const load=useCallback(async()=>{const r=await fetch(`${api}/attempts/${params.attemptId}`,{credentials:"include"});if(r.status===401){router.replace("/login");return}const d=await r.json();if(!r.ok)throw new Error(d?.error?.message??"Percobaan ujian tidak dapat dimuat.");const a=d.data as Attempt;setAttempt(a);const restored:Record<string,Answer>={},flags:Record<string,boolean>={};for(const x of a.answers){restored[x.question_id]=x.answer;versions.current[x.question_id]=x.version}for(const q of a.questions)flags[q.id]=q.marked_for_review;setAnswers(restored);setReview(flags);offset.current=Date.parse(a.server_time)-Date.now();setRemaining(Math.max(0,Math.floor((Date.parse(a.deadline_at)-Date.now()-offset.current)/1000)));if(a.status!=="in_progress")setBusy(true)},[params.attemptId,router]);
- useEffect(()=>{mounted.current=true;load().catch(e=>setError(e.message));return()=>{mounted.current=false;Object.values(timers.current).forEach(clearTimeout)}},[load]);
- useEffect(()=>{const id=setInterval(()=>{if(attempt)setRemaining(Math.max(0,Math.floor((Date.parse(attempt.deadline_at)-Date.now()-offset.current)/1000)))},1000);return()=>clearInterval(id)},[attempt]);
- const logEvent=useCallback(async(event_type:string)=>{if(!attempt)return;try{await fetch(`${api}/attempts/${attempt.id}/activity`,{method:"POST",credentials:"include",headers:{"Content-Type":"application/json","X-CSRF-Token":sessionStorage.getItem("cbt-csrf")??""},body:JSON.stringify({event_type,details:{visibility:document.visibilityState}})})}catch{}},[attempt]);
- useEffect(()=>{const onlineFn=()=>{setOnline(true);if(attempt)void logEvent("connection_restored")},offlineFn=()=>{setOnline(false);if(attempt)void logEvent("connection_lost")},visibility=()=>{if(attempt&&document.visibilityState==="hidden")void logEvent("visibility_hidden");else if(attempt)void logEvent("visibility_visible")},full=()=>{if(attempt&&document.fullscreenElement===null)void logEvent("fullscreen_exit")},copy=()=>{if(attempt)void logEvent("copy_attempt")},paste=()=>{if(attempt)void logEvent("paste_attempt")};window.addEventListener("online",onlineFn);window.addEventListener("offline",offlineFn);if(attempt?.log_focus_changes){document.addEventListener("visibilitychange",visibility)}if(attempt?.require_fullscreen){document.addEventListener("fullscreenchange",full)}if(attempt?.log_clipboard){document.addEventListener("copy",copy);document.addEventListener("paste",paste)}return()=>{window.removeEventListener("online",onlineFn);window.removeEventListener("offline",offlineFn);document.removeEventListener("visibilitychange",visibility);document.removeEventListener("fullscreenchange",full);document.removeEventListener("copy",copy);document.removeEventListener("paste",paste)}},[attempt,logEvent]);
- const saveOne=useCallback(async(questionId:string,answer:Answer)=>{const version=(versions.current[questionId]??0)+1;versions.current[questionId]=version;latest.current[questionId]=version;setSave(s=>({...s,[questionId]:"saving"}));const body=JSON.stringify({answer,version});let errorMessage="Jawaban belum tersimpan. Periksa koneksi lalu coba lagi.";for(let retry=0;retry<3;retry++){try{const r=await fetch(`${api}/attempts/${attempt?.id}/answers/${questionId}`,{method:"PUT",credentials:"include",headers:{"Content-Type":"application/json","X-CSRF-Token":sessionStorage.getItem("cbt-csrf")??""},body});const d=await r.json();if(r.ok){if(latest.current[questionId]===version){versions.current[questionId]=d.data.version;delete dirty.current[questionId];setSave(s=>({...s,[questionId]:"saved"}))}return}if(r.status===409){errorMessage=d?.error?.message??errorMessage;break}if(r.status<500){errorMessage=d?.error?.message??errorMessage;break}}catch{}if(retry<2)await new Promise(resolve=>setTimeout(resolve,400*(retry+1)))}if(latest.current[questionId]===version)setSave(s=>({...s,[questionId]:"error"}));throw new Error(errorMessage)},[attempt]);
- const changeAnswer=(id:string,value:Answer)=>{setAnswers(v=>({...v,[id]:value}));dirty.current[id]=value;setSave(s=>({...s,[id]:"saving"}));clearTimeout(timers.current[id]);timers.current[id]=setTimeout(()=>{void saveOne(id,value).catch(()=>{})},550)};
- const flush=useCallback(async()=>{const entries=Object.entries(dirty.current);for(const [id,value]of entries){clearTimeout(timers.current[id]);await saveOne(id,value)}},[saveOne]);
- const submit=useCallback(async(automatic=false)=>{if(!attempt||busy)return;if(!automatic&&!window.confirm("Kirim jawaban dan akhiri ujian sekarang? Jawaban tidak dapat diubah setelah dikirim."))return;setBusy(true);setError("");try{try{await flush()}catch(e){if(!automatic)throw e}const r=await fetch(`${api}/attempts/${attempt.id}/submit`,{method:"POST",credentials:"include",headers:{"X-CSRF-Token":sessionStorage.getItem("cbt-csrf")??""}});const d=await r.json();if(!r.ok)throw new Error(d?.error?.message??"Jawaban belum berhasil dikirim.");setAttempt({...attempt,status:d.data.status})}catch(e){setError(e instanceof Error?e.message:"Jawaban belum berhasil dikirim.");setBusy(false)}},[attempt,busy,flush]);
- useEffect(()=>{if(attempt?.status==="in_progress"&&remaining===0&&!busy)void submit(true)},[attempt,remaining,busy,submit]);
- const toggleReview=async(q:Question)=>{const marked=!review[q.id];setReview(v=>({...v,[q.id]:marked}));try{const r=await fetch(`${api}/attempts/${attempt?.id}/questions/${q.id}/review`,{method:"PUT",credentials:"include",headers:{"Content-Type":"application/json","X-CSRF-Token":sessionStorage.getItem("cbt-csrf")??""},body:JSON.stringify({marked_for_review:marked})});if(!r.ok)throw new Error();}catch{setReview(v=>({...v,[q.id]:!marked}));setError("Penanda soal belum tersimpan.")}};
- const current=attempt?.questions[index];const answered=useMemo(()=>new Set(Object.keys(answers)),[answers]);const timeLabel=`${String(Math.floor(remaining/3600)).padStart(2,"0")}:${String(Math.floor(remaining%3600/60)).padStart(2,"0")}:${String(remaining%60).padStart(2,"0")}`;
- if(error&&!attempt)return <main className="exam-loading"><AlertCircle/><p role="alert">{error}</p><button className="secondary" onClick={()=>router.push("/exams")}>Kembali ke daftar ujian</button></main>;
- if(!attempt)return <main className="exam-loading"><LoaderCircle className="spin"/><p>Memuat soal dan jawaban tersimpan…</p></main>;
- if(attempt.status!=="in_progress")return <main className="exam-loading"><span className="feature-icon"><Check/></span><h1>Ujian telah berakhir</h1><p>Jawaban Anda sudah diterima oleh server.</p><button className="primary" onClick={()=>router.push("/exams")}>Kembali ke ujian saya</button></main>;
- return <main className="exam-shell"><header className="exam-top"><a className="brand" href="/exams"><span className="brand-mark"><BookOpenCheckIcon/></span><span>ruang<span className="brand-accent">ujian</span></span></a><div className="exam-heading"><strong>{attempt.title}</strong><span>{attempt.subject_name}</span></div><div className="timer"><Clock3 size={17}/><span>{timeLabel}</span></div></header><div className="exam-subbar"><span>{attempt.title}</span><span className={online?"connection":"connection disconnected"}>{online?<Wifi size={15}/>:<WifiOff size={15}/>} {online?"Terhubung":"Koneksi terputus"}</span><span className="save-state">{save[current?.id??""]==="saving"?<><LoaderCircle size={14} className="spin"/> Menyimpan…</>:save[current?.id??""]==="saved"?<><Check size={14}/> Tersimpan</>:save[current?.id??""]==="error"?<><AlertCircle size={14}/> Belum tersimpan</>:"Jawaban tersimpan otomatis"}</span></div>{error&&<div className="exam-alert" role="alert"><AlertCircle size={16}/>{error}<button onClick={()=>{setError("");void flush().catch(e=>setError(e.message))}}>Coba simpan lagi</button></div>}<div className="exam-layout"><section className="question-card"><div className="question-meta"><span>SOAL {current?.number} DARI {attempt.questions.length}</span><span>{current?.points} poin</span></div><div className="question-text">{current&&contentText(current.content)}</div>{current?.question_type==="single_choice"?<fieldset className="options"><legend>Pilih satu jawaban</legend>{current.options.map(o=><label key={o.id} className={`option ${answers[current.id]?.option_id===o.id?"selected":""}`}><input type="radio" name={`answer-${current.id}`} checked={answers[current.id]?.option_id===o.id} onChange={()=>changeAnswer(current.id,{option_id:o.id})}/><span className="option-letter">{String.fromCharCode(64+o.number)}</span><span>{contentText(o.content)}</span></label>)}</fieldset>:<label className="essay-label" htmlFor="essay-answer">Jawaban Anda<textarea id="essay-answer" rows={9} maxLength={60000} value={answers[current?.id??""]?.text??""} onChange={e=>current&&changeAnswer(current.id,{text:e.target.value})} placeholder="Tulis jawaban dengan jelas…"/></label>}<div className="question-actions"><button className="secondary" disabled={index===0} onClick={()=>setIndex(i=>Math.max(0,i-1))}><ChevronLeft size={17}/> Sebelumnya</button><button className={`review-toggle ${review[current?.id??""]?"is-marked":""}`} onClick={()=>current&&toggleReview(current)}><Flag size={16}/>{review[current?.id??""]?"Hapus penanda":"Tandai untuk ditinjau"}</button><button className="primary" disabled={index===attempt.questions.length-1} onClick={()=>setIndex(i=>Math.min(attempt.questions.length-1,i+1))}>Berikutnya <ChevronRight size={17}/></button></div></section><aside className="exam-sidebar"><h2>Navigasi soal</h2><p>{answered.size} dari {attempt.questions.length} terjawab</p><div className="question-grid">{attempt.questions.map((q,i)=><button key={q.id} aria-label={`Soal ${q.number}${answered.has(q.id)?", terjawab":""}${review[q.id]?", ditandai":""}`} className={`${index===i?"current":""} ${answered.has(q.id)?"answered":""} ${review[q.id]?"marked":""}`} onClick={()=>setIndex(i)}>{q.number}{review[q.id]&&<Flag size={10}/>}</button>)}</div><div className="grid-legend"><span><i className="legend-answered"/>Terjawab</span><span><i/>Belum dijawab</span><span><Flag size={12}/>Ditinjau</span></div><button className="finish-button" disabled={busy} onClick={()=>void submit(false)}>{busy?<LoaderCircle size={16} className="spin"/>:<Check size={16}/>}Kirim dan akhiri ujian</button><p className="sidebar-note">Pastikan semua jawaban telah tersimpan sebelum mengakhiri ujian.</p></aside></div><div className="exam-mobile-submit"><button className="finish-button" disabled={busy} onClick={()=>void submit(false)}>Kirim dan akhiri ujian</button></div></main>;
+function clock(seconds: number | null) {
+  if (seconds === null) return "--:--";
+  return [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60]
+    .map(value => String(value).padStart(2, "0")).join(":");
 }
-function BookOpenCheckIcon(){return <span aria-hidden>▤</span>}
+
+export default function ExamAttemptPage() {
+  const { attemptId } = useParams<{ attemptId: string }>();
+  return <AttemptRoom key={attemptId} id={attemptId} />;
+}
+
+function AttemptRoom({ id }: { id: string }) {
+  const state = useAttempt(id);
+  const { attempt, answers, save, review, reviewBusy, remaining, busy, online, reconnecting, fullscreen, error, loadError } = state;
+  const [index, setIndex] = useState(0);
+  const [confirm, setConfirm] = useState(false);
+  const questionTitle = useRef<HTMLHeadingElement>(null);
+  const answered = useMemo(() => new Set(Object.entries(answers)
+    .filter(([, value]) => value.option_id || value.text?.trim()).map(([id]) => id)), [answers]);
+  const current = attempt?.questions[index];
+  const pending = Object.values(save).some(status => status === "pending");
+  const unsaved = Object.values(save).some(status => status === "error");
+  const locked = busy || remaining === 0 || remaining === null;
+
+  function navigate(next: number) {
+    setIndex(next);
+    requestAnimationFrame(() => {
+      questionTitle.current?.focus({ preventScroll: true });
+      questionTitle.current?.scrollIntoView({ block: "start" });
+    });
+  }
+
+  if (!attempt) return <main className="exam-loading">{loadError ? <>
+    <Feedback>{loadError}</Feedback><button className="primary" onClick={state.reload}>Coba lagi</button><Link className="secondary" href="/exams">Kembali ke ujian saya</Link>
+  </> : <LoadingState label="Memuat soal dan jawaban tersimpan…" />}</main>;
+
+  if (attempt.status !== "in_progress") return <main className="exam-loading">
+    <span className="feature-icon"><Check size={24} aria-hidden="true" /></span>
+    <h1>{attempt.status === "expired" ? "Waktu ujian habis" : "Ujian sudah berakhir"}</h1>
+    <p>{attempt.status === "expired" ? "Server menutup ujian dan mencatat jawaban yang sudah tersimpan." : "Jawaban yang tersimpan sudah diterima oleh server."}</p>
+    <div className="dialog-actions"><Link className="secondary" href="/exams">Ujian saya</Link><Link className="primary" href="/results">Lihat hasil ujian</Link></div>
+  </main>;
+
+  const total = attempt.questions.length;
+  const missing = total - answered.size;
+  const marked = attempt.questions.filter(item => review[item.id]).length;
+  const saveText = !online ? "Perubahan belum tersinkron" : reconnecting ? "Menyinkronkan jawaban…" : unsaved ? "Ada jawaban belum tersimpan" : pending ? "Menyimpan jawaban…" : answered.size ? "Jawaban tersimpan di server" : "Simpan otomatis aktif";
+  const currentSaved = current && save[current.id] === "saved";
+  const currentError = current && save[current.id] === "error";
+
+  return <main className="exam-shell">
+    <header className="exam-top">
+      <Brand href="" compact />
+      <div className="exam-heading"><h1>{attempt.title}</h1><span>{attempt.subject_name}</span></div>
+      <div className={"timer" + (remaining !== null && remaining <= 300 ? " timer-urgent" : "")}>
+        <Clock3 size={20} aria-hidden="true" /><div><span>Sisa waktu</span><strong role="timer" aria-live="off">{clock(remaining)}</strong></div>
+      </div>
+    </header>
+    <div className="exam-body">
+      <div className="exam-subbar" role="status" aria-live="polite">
+        <span className={online ? "connection" : "connection disconnected"}>{online ? <Wifi size={17} aria-hidden="true" /> : <WifiOff size={17} aria-hidden="true" />}
+          {!online ? "Koneksi terputus" : reconnecting ? "Koneksi pulih" : "Terhubung"}</span>
+        <span className={"save-state" + (unsaved ? " disconnected" : "")}>{unsaved ? <AlertCircle size={17} aria-hidden="true" /> : !pending && online && !reconnecting ? <Check size={17} aria-hidden="true" /> : null}{saveText}</span>
+      </div>
+      <div className="exam-notices">
+        {!online && <Feedback kind="offline">Jangan tutup halaman. Anda masih bisa mengisi jawaban di tab ini hingga waktu habis. Jawaban disinkronkan saat koneksi pulih.</Feedback>}
+        {attempt.require_fullscreen && !fullscreen && <Feedback kind="warning">Ujian ini mewajibkan layar penuh. <button className="secondary" onClick={() => void state.enterFullscreen()}><Maximize size={16} aria-hidden="true" /> Aktifkan layar penuh</button></Feedback>}
+        {remaining !== null && remaining <= 300 && <p className="time-notice" role="status">{remaining === 0 ? "Waktu habis. Server akan menutup ujian." : "Waktu tersisa lima menit atau kurang."}</p>}
+        {error && <Feedback>{error}</Feedback>}
+        {state.hasConflict && remaining !== 0 && <Feedback kind="warning">
+          Jawaban berubah di sesi lain. Untuk soal yang berkonflik, Anda dapat mengganti isian di tab ini dengan jawaban yang sudah tersimpan.
+          <button className="secondary" onClick={() => void state.useServerAnswers()} disabled={!online || busy}>Gunakan jawaban server</button>
+        </Feedback>}
+        {unsaved && !state.hasConflict && remaining !== 0 && <button className="secondary" onClick={() => void state.retrySave()} disabled={!online || busy}>Coba simpan lagi</button>}
+      </div>
+      <div className="exam-layout">
+        <section className="question-card" aria-labelledby="question-title">
+          {current ? <>
+            <div className="question-meta">
+              <h2 id="question-title" ref={questionTitle} tabIndex={-1}>Soal {current.number} dari {total}</h2>
+              <span>{current.question_type === "essay" ? "Esai" : "Pilihan ganda"} · {current.points} poin</span>
+            </div>
+            <p className="question-text">{current.content?.text}</p>
+            {current.question_type === "single_choice" ? <fieldset className="options" disabled={locked}>
+              <legend>Pilih satu jawaban</legend>
+              {current.options.map(option => {
+                const selected = answers[current.id]?.option_id === option.id;
+                return <label key={option.id} className={"option" + (selected ? " selected" : "")}>
+                  <input type="radio" name={"answer-" + current.id} checked={selected} onChange={() => state.changeAnswer(current.id, { option_id: option.id })} />
+                  <span className="option-letter" aria-hidden="true">{String.fromCharCode(64 + option.number)}</span><span>{option.content?.text}</span>
+                </label>;
+              })}
+            </fieldset> : <label className="essay-label">Jawaban Anda
+              <textarea rows={7} maxLength={60000} disabled={locked} value={answers[current.id]?.text ?? ""}
+                onChange={e => state.changeAnswer(current.id, { text: e.target.value })} />
+            </label>}
+            <div className="question-status">
+              <button type="button" className="secondary review-toggle" aria-pressed={Boolean(review[current.id])} disabled={locked || !online || reviewBusy[current.id]} onClick={() => void state.toggleReview(current)}>
+                <Flag size={17} aria-hidden="true" /> {review[current.id] ? "Hapus penanda" : "Tandai soal"}
+              </button>
+              <span>{currentError ? "Belum tersimpan" : currentSaved ? "Jawaban tersimpan" : save[current.id] === "pending" ? "Jawaban menunggu sinkronisasi" : " "}</span>
+            </div>
+            <div className="question-actions">
+              <button className="secondary" disabled={index === 0} onClick={() => navigate(index - 1)}><ChevronLeft size={18} aria-hidden="true" /> Sebelumnya</button>
+              {index + 1 < total ? <button className="primary" onClick={() => navigate(index + 1)}>Berikutnya <ChevronRight size={18} aria-hidden="true" /></button> :
+                <button className="primary" onClick={() => setConfirm(true)} disabled={busy || !online || remaining === 0}>Tinjau pengiriman <ChevronRight size={18} aria-hidden="true" /></button>}
+            </div>
+          </> : <><h2 id="question-title">Soal tidak tersedia</h2><p>Hubungi pengawas jika seharusnya ada soal pada ujian ini.</p></>}
+        </section>
+        <aside className="exam-sidebar" aria-label="Navigasi soal dan pengiriman">
+          <h2>Navigasi soal</h2>
+          <p>{answered.size} dari {total} terjawab{marked ? " · " + marked + " ditandai" : ""}</p>
+          <progress className="exam-progress" value={answered.size} max={total || 1} aria-label="Jumlah soal terjawab" />
+          <div className="question-grid">{attempt.questions.map((question, position) => {
+            const status = [index === position && "current", answered.has(question.id) && "answered", review[question.id] && "marked"].filter(Boolean).join(" ");
+            return <button type="button" key={question.id} aria-current={index === position ? "step" : undefined}
+              aria-label={"Soal " + question.number + (answered.has(question.id) ? ", terjawab" : ", belum terjawab") + (review[question.id] ? ", ditandai" : "")}
+              className={status} onClick={() => navigate(position)}>
+              {question.number}{review[question.id] && <Flag size={11} aria-hidden="true" />}
+            </button>;
+          })}</div>
+          <div className="grid-legend"><span><i className="legend-current" />Aktif</span><span><i className="legend-answered" />Terjawab</span><span><i />Kosong</span><span><Flag size={13} aria-hidden="true" />Ditandai</span></div>
+          <button className="primary finish-button" disabled={busy || !online || remaining === null} onClick={() => remaining === 0 ? void state.submit(true) : setConfirm(true)}><Send size={16} aria-hidden="true" />
+            {busy ? "Memproses…" : remaining === 0 ? "Periksa status" : "Kirim jawaban"}</button>
+        </aside>
+      </div>
+    </div>
+    <ConfirmDialog title="Kirim dan akhiri ujian?" open={confirm && remaining !== 0} onClose={() => setConfirm(false)}
+      footer={<><button className="secondary" onClick={() => setConfirm(false)}>Kembali ke soal</button>
+        <button className="primary" disabled={busy || !online || remaining === 0} onClick={() => void state.submit().then(success => { if (success) setConfirm(false); })}>{busy ? "Mengirim…" : "Kirim jawaban"}</button></>}>
+      <p>{answered.size} dari {total} soal sudah dijawab. Setelah dikirim, jawaban tidak dapat diubah.</p>
+      {missing > 0 && <Feedback kind="warning">{missing} soal belum dijawab.</Feedback>}
+      {!online && <Feedback kind="offline">Koneksi terputus. Sambungkan kembali untuk mengirim.</Feedback>}
+      {error && <Feedback>{error}</Feedback>}
+    </ConfirmDialog>
+  </main>;
+}

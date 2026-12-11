@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -27,11 +28,24 @@ func New(pool *pgxpool.Pool, cfg config.Config, logger *slog.Logger) http.Handle
 	r.Use(middleware.Timeout(25 * time.Second))
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			w.Header().Set("Access-Control-Allow-Origin", cfg.WebOrigin)
-			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Referrer-Policy", "same-origin")
+			w.Header().Add("Vary", "Origin")
+			origin := req.Header.Get("Origin")
+			// Vercel forwards the browser's original Host for same-origin aliases.
+			sameVercelOrigin := cfg.Vercel && origin == "https://"+req.Host
+			trustedOrigin := origin == cfg.WebOrigin || sameVercelOrigin
+			if origin != "" && trustedOrigin {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Access-Control-Allow-Credentials", "true")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			}
+			if origin != "" && !trustedOrigin && req.Method != http.MethodGet && req.Method != http.MethodHead {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]string{"code": "invalid_origin", "message": "Origin tidak diizinkan."}})
+				return
+			}
 			if req.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -43,8 +57,12 @@ func New(pool *pgxpool.Pool, cfg config.Config, logger *slog.Logger) http.Handle
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	r.Get("/readyz", func(w http.ResponseWriter, req *http.Request) {
-		if err := pool.Ping(req.Context()); err != nil {
-			logger.Warn("readiness check failed", "error", err)
+		ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
+		defer cancel()
+		var ready bool
+		err := pool.QueryRow(ctx, `SELECT to_regclass('login_rate_limits') IS NOT NULL`).Scan(&ready)
+		if err != nil || !ready {
+			logger.Warn("database unavailable or migrations pending")
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
 			return
 		}

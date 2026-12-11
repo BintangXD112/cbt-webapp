@@ -37,7 +37,7 @@ func (h *Handler) Register(r chi.Router, session func(http.Handler) http.Handler
 
 func (h *Handler) availableExams(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.CurrentPrincipal(r)
-	rows, err := h.pool.Query(r.Context(), `SELECT e.id::text,e.title,s.name,e.status,e.starts_at,e.ends_at,e.duration_minutes,e.max_attempts,e.require_fullscreen,(SELECT count(*)::int FROM exam_attempts a WHERE a.exam_id=e.id AND a.student_id=$1::uuid),(SELECT id::text FROM exam_attempts a WHERE a.exam_id=e.id AND a.student_id=$1::uuid AND a.status='in_progress' LIMIT 1),now() FROM exams e JOIN subjects s ON s.id=e.subject_id WHERE e.published_at IS NOT NULL AND (EXISTS(SELECT 1 FROM exam_assignments ea JOIN users u ON u.id=ea.student_id AND u.is_active WHERE ea.exam_id=e.id AND ea.student_id=$1::uuid) OR EXISTS(SELECT 1 FROM exam_class_assignments eca JOIN class_students cs ON cs.class_id=eca.class_id JOIN users u ON u.id=cs.student_id AND u.is_active WHERE eca.exam_id=e.id AND cs.student_id=$1::uuid)) ORDER BY e.starts_at NULLS LAST,e.title`, p.ID)
+	rows, err := h.pool.Query(r.Context(), `SELECT e.id::text,e.title,s.name,e.status,e.starts_at,e.ends_at,e.duration_minutes,e.max_attempts,e.require_fullscreen,(SELECT count(*)::int FROM exam_attempts a WHERE a.exam_id=e.id AND a.student_id=$1::uuid),(SELECT id::text FROM exam_attempts a WHERE a.exam_id=e.id AND a.student_id=$1::uuid AND a.status='in_progress' LIMIT 1),now() FROM exams e JOIN subjects s ON s.id=e.subject_id WHERE e.published_at IS NOT NULL AND e.status<>'archived' AND (EXISTS(SELECT 1 FROM exam_assignments ea JOIN users u ON u.id=ea.student_id AND u.is_active WHERE ea.exam_id=e.id AND ea.student_id=$1::uuid) OR EXISTS(SELECT 1 FROM exam_class_assignments eca JOIN class_students cs ON cs.class_id=eca.class_id JOIN users u ON u.id=cs.student_id AND u.is_active WHERE eca.exam_id=e.id AND cs.student_id=$1::uuid)) ORDER BY e.starts_at NULLS LAST,e.title`, p.ID)
 	if err != nil {
 		fail(w, 500, "Jadwal ujian tidak dapat dimuat.")
 		return
@@ -101,7 +101,7 @@ type savedAnswer struct {
 }
 
 func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
-	examID := chi.URLParam(r, "id")
+	examID := strings.ToLower(chi.URLParam(r, "id"))
 	p, _ := auth.CurrentPrincipal(r)
 	if !validUUID(examID) {
 		fail(w, 400, "ID ujian tidak valid.")
@@ -139,7 +139,7 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 	var duration, maxAttempts int
 	var randomQuestions, randomOptions bool
 	var requireFullscreen, logFocus, logClipboard bool
-	err = tx.QueryRow(r.Context(), `SELECT e.title,s.name,e.status,e.starts_at,e.ends_at,e.duration_minutes,e.max_attempts,e.randomize_questions,e.randomize_options,e.require_fullscreen,e.log_focus_changes,e.log_clipboard,now() FROM exams e JOIN subjects s ON s.id=e.subject_id WHERE e.id=$1::uuid AND e.published_at IS NOT NULL AND (EXISTS(SELECT 1 FROM exam_assignments ea JOIN users u ON u.id=ea.student_id AND u.is_active WHERE ea.exam_id=e.id AND ea.student_id=$2::uuid) OR EXISTS(SELECT 1 FROM exam_class_assignments eca JOIN class_students cs ON cs.class_id=eca.class_id JOIN users u ON u.id=cs.student_id AND u.is_active WHERE eca.exam_id=e.id AND cs.student_id=$2::uuid))`, examID, p.ID).Scan(&title, &subject, &status, &start, &end, &duration, &maxAttempts, &randomQuestions, &randomOptions, &requireFullscreen, &logFocus, &logClipboard, &dbNow)
+	err = tx.QueryRow(r.Context(), `SELECT e.title,s.name,e.status,e.starts_at,e.ends_at,e.duration_minutes,e.max_attempts,e.randomize_questions,e.randomize_options,e.require_fullscreen,e.log_focus_changes,e.log_clipboard FROM exams e JOIN subjects s ON s.id=e.subject_id WHERE e.id=$1::uuid AND e.published_at IS NOT NULL AND (EXISTS(SELECT 1 FROM exam_assignments ea JOIN users u ON u.id=ea.student_id AND u.is_active WHERE ea.exam_id=e.id AND ea.student_id=$2::uuid) OR EXISTS(SELECT 1 FROM exam_class_assignments eca JOIN class_students cs ON cs.class_id=eca.class_id JOIN users u ON u.id=cs.student_id AND u.is_active WHERE eca.exam_id=e.id AND cs.student_id=$2::uuid)) FOR SHARE OF e`, examID, p.ID).Scan(&title, &subject, &status, &start, &end, &duration, &maxAttempts, &randomQuestions, &randomOptions, &requireFullscreen, &logFocus, &logClipboard)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Ujian tidak ditemukan atau Anda tidak terdaftar sebagai peserta.")
 		return
@@ -150,6 +150,10 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 	}
 	if status != "scheduled" && status != "active" {
 		fail(w, 409, "Ujian tidak sedang tersedia.")
+		return
+	}
+	if err = tx.QueryRow(r.Context(), `SELECT clock_timestamp()`).Scan(&dbNow); err != nil {
+		fail(w, 500, "Terjadi kesalahan pada server.")
 		return
 	}
 	if dbNow.Before(start) || !dbNow.Before(end) {
@@ -197,6 +201,10 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 		qs = append(qs, q)
 	}
 	rows.Close()
+	if rows.Err() != nil {
+		fail(w, 500, "Soal ujian tidak dapat dimuat.")
+		return
+	}
 	if len(qs) == 0 {
 		fail(w, 409, "Ujian belum memiliki soal.")
 		return
@@ -285,6 +293,9 @@ func (h *Handler) load(ctx context.Context, id, studentID string) (startExam, er
 		out.Questions = append(out.Questions, q)
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return out, err
+	}
 	aRows, err := h.pool.Query(ctx, `SELECT question_id::text,answer,version,saved_at FROM student_answers WHERE attempt_id=$1::uuid ORDER BY question_id`, id)
 	if err != nil {
 		return out, err
@@ -299,7 +310,7 @@ func (h *Handler) load(ctx context.Context, id, studentID string) (startExam, er
 		out.Answers = append(out.Answers, a)
 	}
 	aRows.Close()
-	return out, nil
+	return out, aRows.Err()
 }
 
 func (h *Handler) saveAnswer(w http.ResponseWriter, r *http.Request) {
@@ -326,7 +337,7 @@ func (h *Handler) saveAnswer(w http.ResponseWriter, r *http.Request) {
 	var deadline time.Time
 	var status string
 	var now time.Time
-	err = tx.QueryRow(r.Context(), `SELECT status,deadline_at,now() FROM exam_attempts WHERE id=$1::uuid AND student_id=$2::uuid FOR UPDATE`, attemptID, p.ID).Scan(&status, &deadline, &now)
+	err = tx.QueryRow(r.Context(), `SELECT status,deadline_at FROM exam_attempts WHERE id=$1::uuid AND student_id=$2::uuid FOR UPDATE`, attemptID, p.ID).Scan(&status, &deadline)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Percobaan tidak ditemukan.")
 		return
@@ -339,12 +350,19 @@ func (h *Handler) saveAnswer(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Percobaan sudah dikirim atau ditutup.")
 		return
 	}
+	if err = tx.QueryRow(r.Context(), `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		fail(w, 500, "Terjadi kesalahan pada server.")
+		return
+	}
 	if !now.Before(deadline) {
 		if err = expireLocked(r.Context(), tx, attemptID, now); err != nil {
 			fail(w, 500, "Percobaan tidak dapat ditutup.")
 			return
 		}
-		_ = tx.Commit(r.Context())
+		if err = tx.Commit(r.Context()); err != nil {
+			fail(w, 500, "Percobaan tidak dapat ditutup.")
+			return
+		}
 		fail(w, 409, "Waktu ujian telah berakhir.")
 		return
 	}
@@ -378,7 +396,9 @@ func (h *Handler) saveAnswer(w http.ResponseWriter, r *http.Request) {
 			success(w, map[string]any{"status": "saved", "version": current, "saved_at": currentSaved})
 			return
 		}
-		fail(w, 409, "Jawaban lebih baru sudah tersimpan.")
+		write(w, http.StatusConflict, map[string]any{"error": map[string]string{
+			"code": "answer_version_conflict", "message": "Jawaban lebih baru sudah tersimpan.",
+		}})
 		return
 	}
 	if err = tx.Commit(r.Context()); err != nil {
@@ -406,10 +426,14 @@ func (h *Handler) review(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 	var status string
 	var deadline, now time.Time
-	if err = tx.QueryRow(r.Context(), `SELECT status,deadline_at,now() FROM exam_attempts WHERE id=$1::uuid AND student_id=$2::uuid FOR UPDATE`, attemptID, p.ID).Scan(&status, &deadline, &now); errors.Is(err, pgx.ErrNoRows) {
+	if err = tx.QueryRow(r.Context(), `SELECT status,deadline_at FROM exam_attempts WHERE id=$1::uuid AND student_id=$2::uuid FOR UPDATE`, attemptID, p.ID).Scan(&status, &deadline); errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Percobaan tidak ditemukan.")
 		return
 	} else if err != nil {
+		fail(w, 500, "Terjadi kesalahan pada server.")
+		return
+	}
+	if err = tx.QueryRow(r.Context(), `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		fail(w, 500, "Terjadi kesalahan pada server.")
 		return
 	}
@@ -446,10 +470,11 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	var status string
+	var status, visibility string
 	var deadline, now time.Time
 	var submittedAt *time.Time
-	err = tx.QueryRow(r.Context(), `SELECT status,deadline_at,now(),submitted_at FROM exam_attempts WHERE id=$1::uuid AND student_id=$2::uuid FOR UPDATE`, id, p.ID).Scan(&status, &deadline, &now, &submittedAt)
+	var score float64
+	err = tx.QueryRow(r.Context(), `SELECT a.status,a.deadline_at,a.submitted_at,coalesce(a.score,0),e.result_visibility FROM exam_attempts a JOIN exams e ON e.id=a.exam_id WHERE a.id=$1::uuid AND a.student_id=$2::uuid FOR UPDATE OF a`, id, p.ID).Scan(&status, &deadline, &submittedAt, &score, &visibility)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Percobaan tidak ditemukan.")
 		return
@@ -459,14 +484,15 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status == "submitted" || status == "expired" || status == "graded" {
-		var score float64
-		_ = tx.QueryRow(r.Context(), `SELECT coalesce(score,0) FROM exam_attempts WHERE id=$1::uuid`, id).Scan(&score)
-		tx.Rollback(r.Context())
-		success(w, map[string]any{"status": status, "score": score, "submitted_at": submittedAt})
+		success(w, submission(status, submittedAt, visibility, score))
 		return
 	}
 	if status != "in_progress" {
 		fail(w, 409, "Percobaan tidak dapat dikirim.")
+		return
+	}
+	if err = tx.QueryRow(r.Context(), `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		fail(w, 500, "Pengumpulan jawaban gagal.")
 		return
 	}
 	next := "submitted"
@@ -477,13 +503,25 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Nilai tidak dapat dihitung.")
 		return
 	}
-	var score float64
-	_ = tx.QueryRow(r.Context(), `SELECT coalesce(score,0) FROM exam_attempts WHERE id=$1::uuid`, id).Scan(&score)
+	if visibility == "immediate" {
+		if err = tx.QueryRow(r.Context(), `SELECT coalesce(score,0) FROM exam_attempts WHERE id=$1::uuid`, id).Scan(&score); err != nil {
+			fail(w, 500, "Nilai tidak dapat dihitung.")
+			return
+		}
+	}
 	if err = tx.Commit(r.Context()); err != nil {
 		fail(w, 500, "Pengumpulan jawaban gagal.")
 		return
 	}
-	success(w, map[string]any{"status": next, "score": score, "submitted_at": now})
+	success(w, submission(next, &now, visibility, score))
+}
+
+func submission(status string, submittedAt *time.Time, visibility string, score float64) map[string]any {
+	out := map[string]any{"status": status, "submitted_at": submittedAt}
+	if visibility == "immediate" {
+		out["score"] = score
+	}
+	return out
 }
 
 func (h *Handler) activity(w http.ResponseWriter, r *http.Request) {

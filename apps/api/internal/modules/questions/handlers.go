@@ -30,6 +30,7 @@ func (h *Handler) Register(r chi.Router, session func(http.Handler) http.Handler
 			r.Delete("/{id}", h.deleteBank)
 			r.Get("/{id}/questions", h.listQuestions)
 			r.Post("/{id}/questions", h.createQuestion)
+			r.Post("/{id}/questions/import.csv", h.importQuestions)
 		})
 		r.Route("/questions", func(r chi.Router) {
 			r.Use(auth.RequireRoles("super_admin", "admin", "teacher"))
@@ -254,14 +255,9 @@ func (h *Handler) createQuestion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	var id string
-	err = tx.QueryRow(r.Context(), `INSERT INTO questions(bank_id,question_type,content,difficulty,points) VALUES($1::uuid,$2,$3::jsonb,$4,$5) RETURNING id::text`, bankID, in.Type, in.Content, in.Difficulty, in.Points).Scan(&id)
+	id, err := insertQuestion(r, tx, bankID, in)
 	if err != nil {
 		fail(w, 500, "Soal tidak dapat disimpan.")
-		return
-	}
-	if err = insertOptions(r, tx, id, in.Options); err != nil {
-		fail(w, 500, "Pilihan jawaban tidak dapat disimpan.")
 		return
 	}
 	if err = auditTx(r, tx, p.ID, "question.created", "question", id); err != nil {
