@@ -8,8 +8,8 @@ The repository root `vercel.json` defines a Vercel Services deployment with two 
 - All other paths are routed publicly to `web`.
 - The API service internally rewrites API and health paths to the Go function in `apps/api/api/index.go`, preserving the original path for Chi.
 - The frontend calls `/api/v1` on the browser's current origin. Vercel mode accepts HTTPS mutations from the matching request host and honors the configured `WEB_ORIGIN`. There are no service bindings: requests originate in the student's/admin's browser and go through the public same-origin route table, and the API does not call the web service.
-- The one-minute Vercel Cron invokes `/api/v1/internal/cron`; the API requires `Authorization: Bearer <CRON_SECRET>`.
-- The one-minute schedule requires Vercel Pro or Enterprise and will fail deployment validation on Hobby.
+- The maintenance endpoint `/api/v1/internal/cron` requires `Authorization: Bearer <CRON_SECRET>`.
+- The integration branch omits a Vercel Cron schedule so Preview validates on Hobby. Deployments that need background maintenance every minute require Pro or Enterprise and an explicit schedule. The standalone API continues to run its scheduler.
 
 ## Configure Aiven and Vercel environment variables
 
@@ -21,7 +21,7 @@ Use the Aiven URI for database `cbt_exam` and keep `sslmode=require`. In Vercel 
 | `APP_ENV` | `production` |
 | `WEB_ORIGIN` | Exact HTTPS origin of the deployed application, without a trailing slash |
 | `SESSION_TTL` | `12h` or the school's selected session lifetime |
-| `CRON_SECRET` | Independent long random value for Cron authentication |
+| `CRON_SECRET` | Independent long random value when invoking scheduled maintenance |
 | `NEXT_PUBLIC_API_URL` | `/api/v1` (set as a web build environment variable) |
 
 Do not put production Aiven credentials in Preview deployments. Restrict Aiven inbound network sources to the egress addresses available for the chosen Vercel plan/region. If stable egress is unavailable, configure a provider-supported private networking or fixed-egress option before production; do not expose PostgreSQL to the whole internet.
@@ -53,7 +53,7 @@ Copy `.env.example` to `.env` and set local-only secrets. `docker compose up --b
 1. Run migrations against the intended Aiven database before routing traffic.
 2. Check `/healthz` for liveness and `/readyz` for connectivity and migration 007. In staging, verify readiness returns 503 during a database outage and recovers once PostgreSQL is reachable.
 3. Verify login, logout, and CSRF-protected mutations through the same-origin API path.
-4. Confirm the Cron invocation succeeds and scheduled exams expire/transition.
+4. On deployments with scheduled maintenance enabled, confirm Cron succeeds and scheduled exams expire/transition.
 5. Confirm Aiven connections return to idle and stay below the connection limit under representative load.
 
 Validate migrations, session cookies, Cron, and concurrent attempts in a non-production environment before scheduled exams. Choose a function region near Aiven in the project settings. The function reuses a lazy pool with up to five connections per warm instance, zero minimum idle connections and a three-second connection timeout. Size the database for aggregate function instances and reserve connections for migrations and operations. Validate prepared-statement behavior with the selected Aiven pooler mode.

@@ -46,11 +46,5 @@
       "source": "/(.*)",
       "destination": { "service": "web" }
     }
-  ],
-  "crons": [
-    {
-      "path": "/api/v1/internal/cron",
-      "schedule": "* * * * *"
-    }
   ]
 }
