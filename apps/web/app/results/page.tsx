@@ -1,0 +1,12 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Award, BookOpenCheck } from "lucide-react";
+const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080/api/v1";
+type Result = { attempt_id:string; exam_title:string; subject_name:string; status:string; score:number; max_score:number; percent:number; is_final:boolean; submitted_at:string|null };
+export default function ResultsPage() {
+  const router=useRouter(); const [items,setItems]=useState<Result[]>([]); const [error,setError]=useState(""); const [loading,setLoading]=useState(true);
+  useEffect(()=>{fetch(`${api}/auth/me`,{credentials:"include"}).then(async r=>{if(!r.ok)throw new Error();const d=await r.json();if(!d.data.user.roles.includes("student"))throw new Error();return fetch(`${api}/student/results`,{credentials:"include"})}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error?.message??"Hasil tidak dapat dimuat.");setItems(d.data)}).catch(e=>{if(e instanceof Error)setError(e.message);}).finally(()=>setLoading(false))},[router]);
+  return <main className="dashboard-shell manage-shell"><header className="topbar"><a className="brand" href="/exams"><span className="brand-mark"><BookOpenCheck size={21}/></span><span>ruang<span className="brand-accent">ujian</span></span></a><a href="/exams" className="secondary"><ArrowLeft size={15}/> Jadwal ujian</a></header><section className="welcome"><p className="eyebrow">HASIL BELAJAR</p><h1>Hasil ujian</h1><p>Nilai ditampilkan setelah guru menerbitkan hasil ujian.</p></section>{error&&<p className="form-error" role="alert">{error}</p>}{loading?<p className="muted">Memuat hasil…</p>:items.length===0?<div className="manage-empty result-empty"><Award size={25}/><h2>Belum ada hasil yang diterbitkan</h2><p>Hasil ujian yang sudah diumumkan akan tampil di halaman ini.</p></div>:<div className="exam-list">{items.map(x=><article className="result-card" key={x.attempt_id}><div><span className="exam-subject">{x.subject_name}</span><h2>{x.exam_title}</h2><p>{x.submitted_at?new Date(x.submitted_at).toLocaleString("id-ID"):"Waktu pengumpulan tidak tersedia"}</p></div><div className="result-score"><strong>{x.is_final?x.score.toLocaleString("id-ID"):"Menunggu"}</strong><span>{x.is_final?`dari ${x.max_score} poin · ${x.percent.toFixed(1)}%`:"Penilaian esai belum selesai"}</span></div></article>)}</div>}</main>;
+}

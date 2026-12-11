@@ -1,0 +1,115 @@
+openapi: 3.1.0
+info:
+  title: CBT Platform API
+  version: 1.0.0
+  description: Versioned REST API for Indonesian school examinations. Role and ownership rules are enforced by the server.
+servers:
+  - url: /api/v1
+tags:
+  - name: Authentication
+  - name: School administration
+  - name: Questions
+  - name: Exams
+  - name: Attempts
+  - name: Grading and results
+  - name: Monitoring and settings
+paths:
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Create a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, maxLength: 120 }
+                password: { type: string, format: password, maxLength: 1024 }
+      responses:
+        '200': { description: Session cookie set; response includes CSRF token }
+        '401': { description: Invalid credentials }
+        '429': { description: Login rate limit exceeded }
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Read current session and CSRF token
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Current user }
+        '401': { description: Session missing or expired }
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Revoke current session
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Session revoked }
+        '403': { description: CSRF validation failed }
+  /users:
+    get:
+      tags: [School administration]
+      summary: List users (admin)
+      security: [{ sessionCookie: [] }]
+      parameters: [{ in: query, name: q, schema: { type: string } }]
+      responses: { '200': { description: User rows } }
+    post:
+      tags: [School administration]
+      summary: Create user (admin)
+      security: [{ sessionCookie: [] }]
+      parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [username, full_name, password, role], properties: { username: { type: string }, full_name: { type: string }, email: { type: string }, password: { type: string, minLength: 12 }, role: { type: string, enum: [student, teacher, admin, supervisor] } } } } } }
+      responses: { '201': { description: User created }, '400': { description: Validation failed } }
+  /classes:
+    get: { tags: [School administration], summary: List classes, security: [{ sessionCookie: [] }], responses: { '200': { description: Class rows } } }
+    post: { tags: [School administration], summary: Create class, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Class created } } }
+  /subjects:
+    get: { tags: [School administration], summary: List subjects, security: [{ sessionCookie: [] }], responses: { '200': { description: Subject rows } } }
+    post: { tags: [School administration], summary: Create subject, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Subject created } } }
+  /question-banks:
+    get: { tags: [Questions], summary: List owned or authorized question banks, security: [{ sessionCookie: [] }], responses: { '200': { description: Question banks } } }
+    post: { tags: [Questions], summary: Create a question bank, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Bank created } } }
+  /question-banks/{id}/questions:
+    get: { tags: [Questions], summary: List questions, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: Staff question rows including answer configuration } } }
+    post: { tags: [Questions], summary: Create single-choice or essay question, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Question created } } }
+  /exams:
+    get: { tags: [Exams], summary: List authorized exams, security: [{ sessionCookie: [] }], responses: { '200': { description: Exams and lifecycle state } } }
+    post: { tags: [Exams], summary: Create draft exam, security: [{ sessionCookie: [] }], parameters: [{ in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Exam created } } }
+  /exams/{id}:
+    get: { tags: [Exams], summary: Read exam, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: Exam settings } } }
+    patch: { tags: [Exams], summary: Update a draft exam, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Updated } } }
+  /exams/{id}/assignments:
+    post: { tags: [Exams], summary: Assign users and classes, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Assignments recorded } } }
+  /exams/{id}/publish:
+    post: { tags: [Exams], summary: Publish a draft examination, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Exam scheduled or activated } } }
+  /student/exams:
+    get: { tags: [Attempts], summary: List exams assigned to the student, security: [{ sessionCookie: [] }], responses: { '200': { description: Assigned exams without answer keys } } }
+  /exams/{id}/attempts:
+    post: { tags: [Attempts], summary: Start or resume an attempt, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '201': { description: Attempt started with persisted question and option order }, '409': { description: Exam unavailable or attempt limit reached } } }
+  /attempts/{id}:
+    get: { tags: [Attempts], summary: Resume an owned attempt, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: Attempt, server deadline, safe questions and saved answers } } }
+  /attempts/{id}/answers/{questionId}:
+    put: { tags: [Attempts], summary: Save an answer with monotonic version, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: path, name: questionId, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Server acknowledged saved answer/version }, '409': { description: Stale answer or attempt closed } } }
+  /attempts/{id}/submit:
+    post: { tags: [Attempts], summary: Submit idempotently and grade objective questions, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }], responses: { '200': { description: Final attempt state and objective score } } }
+  /grading/pending:
+    get: { tags: [Grading and results], summary: List pending essay grading work, security: [{ sessionCookie: [] }], responses: { '200': { description: Pending essay attempts } } }
+  /student/results:
+    get: { tags: [Grading and results], summary: List published/immediate results for current student, security: [{ sessionCookie: [] }], responses: { '200': { description: Student results } } }
+  /results/exams/{id}/export.csv:
+    get: { tags: [Grading and results], summary: Export exam results as CSV (admin), security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: CSV download, content: { text/csv: { schema: { type: string } } } } }
+  /monitoring/exams/{id}:
+    get: { tags: [Monitoring and settings], summary: View participant statuses, security: [{ sessionCookie: [] }], parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: Participant status rows } } }
+  /monitoring/exams:
+    get: { tags: [Monitoring and settings], summary: List exams available for monitoring, security: [{ sessionCookie: [] }], responses: { '200': { description: Owned exams for teachers or all exams for admins/supervisors } } }
+  /settings:
+    get: { tags: [Monitoring and settings], summary: Read school and monitoring settings (super admin), security: [{ sessionCookie: [] }], responses: { '200': { description: Application settings } } }
+  /health:
+    get: { tags: [Authentication], summary: API health, responses: { '200': { description: API is responding } } }
+components:
+  securitySchemes:
+    sessionCookie: { type: apiKey, in: cookie, name: cbt_session }

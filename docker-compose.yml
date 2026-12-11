@@ -1,0 +1,17 @@
+services:
+  api:
+    build: ./apps/api
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      API_ADDR: :8080
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the Aiven PostgreSQL connection string}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      SESSION_SECRET: ${SESSION_SECRET}
+      SESSION_TTL: ${SESSION_TTL:-12h}
+    ports: ["8080:8080"]
+  web:
+    build: ./apps/web
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8080/api/v1
+    depends_on: [api]
+    ports: ["3000:3000"]
