@@ -4,25 +4,7 @@
     "api": {
       "root": "apps/api",
       "runtime": "go",
-      "functions": {
-        "api/index.go": {
-          "maxDuration": 30
-        }
-      },
-      "rewrites": [
-        {
-          "source": "/api/v1/:path*",
-          "destination": "/api/index?__vercel_path=/api/v1/:path*"
-        },
-        {
-          "source": "/healthz",
-          "destination": "/api/index?__vercel_path=/healthz"
-        },
-        {
-          "source": "/readyz",
-          "destination": "/api/index?__vercel_path=/readyz"
-        }
-      ]
+      "entrypoint": "cmd/vercel/main.go"
     },
     "web": {
       "root": "apps/web",

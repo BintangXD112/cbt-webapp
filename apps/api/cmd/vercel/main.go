@@ -1,4 +1,4 @@
-package handler
+package main
 
 import (
 	"context"
@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -26,19 +25,24 @@ var (
 	logger   = slog.New(slog.NewJSONHandler(os.Stdout, nil))
 )
 
-// Handler adapts the existing Chi application to Vercel's Go function runtime.
-// The initialized pool is reused for warm invocations in the same function instance.
-func Handler(w http.ResponseWriter, r *http.Request) {
-	// The Vercel project rewrites /api/v1/* to this single function and passes
-	// the original path in a private query parameter.
-	if originalPath := r.URL.Query().Get("__vercel_path"); strings.HasPrefix(originalPath, "/") {
-		query := r.URL.Query()
-		query.Del("__vercel_path")
-		r.URL.Path = originalPath
-		r.URL.RawPath = ""
-		r.URL.RawQuery = query.Encode()
+func main() {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
 	}
+	server := &http.Server{
+		Addr:              ":" + port,
+		Handler:           http.HandlerFunc(handleRequest),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	if err := server.ListenAndServe(); err != nil {
+		logger.Error("Vercel API server stopped", "error", err)
+		os.Exit(1)
+	}
+}
 
+// The lazy pool is reused for warm requests to this Vercel Services instance.
+func handleRequest(w http.ResponseWriter, r *http.Request) {
 	// Liveness is independent of database and deployment configuration.
 	if r.URL.Path == "/healthz" && r.Method == http.MethodGet {
 		w.Header().Set("Cache-Control", "no-store")

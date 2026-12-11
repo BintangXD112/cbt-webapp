@@ -6,7 +6,7 @@ The repository root `vercel.json` defines a Vercel Services deployment with two 
 
 - `/api/v1/*`, `/healthz`, and `/readyz` are routed publicly to `api`.
 - All other paths are routed publicly to `web`.
-- The API service internally rewrites API and health paths to the Go function in `apps/api/api/index.go`, preserving the original path for Chi.
+- The API service starts the Go HTTP server from `apps/api/cmd/vercel/main.go` on the Vercel-provided `PORT`. Chi receives the original request paths from the service rewrites.
 - The frontend calls `/api/v1` on the browser's current origin. Vercel mode accepts HTTPS mutations from the matching request host and honors the configured `WEB_ORIGIN`. There are no service bindings: requests originate in the student's/admin's browser and go through the public same-origin route table, and the API does not call the web service.
 - The maintenance endpoint `/api/v1/internal/cron` requires `Authorization: Bearer <CRON_SECRET>`.
 - The integration branch omits a Vercel Cron schedule so Preview validates on Hobby. Deployments that need background maintenance every minute require Pro or Enterprise and an explicit schedule. The standalone API continues to run its scheduler.
