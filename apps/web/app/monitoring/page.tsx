@@ -1,15 +1,61 @@
 "use client";
 
-import "../workspace.css";
-import { useEffect,useState } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowLeft,BookOpenCheck,RefreshCw } from "lucide-react";
-const api=process.env.NEXT_PUBLIC_API_URL??"/api/v1";
-type Exam={id:string;title:string;status:string;subject_name:string};type Person={attempt_id:string;student_name:string;username:string;status:string;started_at:string;deadline_at:string;submitted_at:string|null;last_activity:string|null;last_activity_at:string|null};type Activity={id:string;student_name:string;event_type:string;occurred_at:string;details:unknown};
-export default function MonitoringPage(){const router=useRouter();const [exams,setExams]=useState<Exam[]>([]);const [examID,setExamID]=useState("");const [people,setPeople]=useState<Person[]>([]);const [events,setEvents]=useState<Activity[]>([]);const [error,setError]=useState("");const [loading,setLoading]=useState(false);
- useEffect(()=>{fetch(`${api}/auth/me`,{credentials:"include"}).then(async r=>{if(!r.ok)throw new Error();const d=await r.json();if(!d.data.user.roles.some((x:string)=>["admin","super_admin","teacher","supervisor"].includes(x)))throw new Error();return fetch(`${api}/monitoring/exams`,{credentials:"include"})}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error?.message??"Daftar ujian tidak dapat dimuat.");setExams(d.data);if(d.data.length)setExamID(d.data[0].id)}).catch(e=>{if(e instanceof Error)setError(e.message)});},[]);
- async function refresh(){if(!examID)return;setLoading(true);setError("");try{const [p,a]=await Promise.all([fetch(`${api}/monitoring/exams/${examID}`,{credentials:"include"}),fetch(`${api}/monitoring/exams/${examID}/activity`,{credentials:"include"})]);const pd=await p.json(),ad=await a.json();if(!p.ok)throw new Error(pd.error?.message??"Status peserta tidak dapat dimuat.");if(!a.ok)throw new Error(ad.error?.message??"Aktivitas tidak dapat dimuat.");setPeople(pd.data);setEvents(ad.data)}catch(e){setError(e instanceof Error?e.message:"Terjadi kesalahan.")}finally{setLoading(false)}}
- useEffect(()=>{void refresh()},[examID]);
- return <main className="dashboard-shell manage-shell"><header className="topbar"><a className="brand" href="/dashboard"><span className="brand-mark"><BookOpenCheck size={21}/></span><span>ruang<span className="brand-accent">ujian</span></span></a><a href="/dashboard" className="secondary"><ArrowLeft size={15}/> Dashboard</a></header><section className="welcome"><p className="eyebrow">PENGAWASAN</p><h1>Pemantauan ujian</h1><p>Status peserta dan aktivitas terbaru diperbarui saat Anda memuat ulang.</p></section><section className="monitor-controls"><label>Pilih ujian<select value={examID} onChange={e=>setExamID(e.target.value)}>{exams.map(x=><option value={x.id} key={x.id}>{x.title} · {x.subject_name} ({x.status})</option>)}</select></label><button className="secondary" onClick={()=>void refresh()} disabled={loading||!examID}><RefreshCw size={15}/> Perbarui</button></section>{error&&<p className="form-error" role="alert">{error}</p>}{!examID?<div className="manage-empty result-empty"><p>Belum ada ujian yang dapat dipantau.</p></div>:<><section className="manage-panel monitor-panel"><div className="manage-title"><div><h2>Peserta ({people.length})</h2><p>Status percobaan dan waktu aktivitas terbaru.</p></div></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Siswa</th><th>Status</th><th>Mulai</th><th>Batas waktu</th><th>Aktivitas terbaru</th></tr></thead><tbody>{people.map(x=><tr key={x.attempt_id}><td>{x.student_name}<small className="table-sub">{x.username}</small></td><td><span className={`monitor-status ${x.status}`}>{statusLabel(x.status)}</span></td><td>{date(x.started_at)}</td><td>{date(x.deadline_at)}</td><td>{x.last_activity?`${eventLabel(x.last_activity)} · ${date(x.last_activity_at)}`:"Belum ada"}</td></tr>)}</tbody></table>{people.length===0&&<p className="muted">Belum ada percobaan ujian.</p>}</div></section><section className="manage-panel monitor-panel"><h2>Aktivitas tercatat</h2><p className="muted">Perubahan fokus atau koneksi tidak otomatis menggugurkan siswa.</p><div className="activity-list">{events.slice(0,50).map(e=><article key={e.id}><span className="event-dot"/><div><strong>{eventLabel(e.event_type)}</strong><p>{e.student_name} · {date(e.occurred_at)}</p></div></article>)}{events.length===0&&<p className="muted">Belum ada aktivitas tercatat.</p>}</div></section></>}</main>;
+import { useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { attemptLabels, EmptyState, examLabels, Feedback, jakarta, LoadingState, PageHeading } from "../ui";
+import { useResource } from "../use-resource";
+
+type Exam = { id: string; title: string; status: string; subject_name: string };
+type Person = { attempt_id: string; student_name: string; username: string; status: string; started_at: string; deadline_at: string; last_activity: string | null; last_activity_at: string | null };
+type Activity = { id: string; student_name: string; event_type: string; occurred_at: string };
+const events: Record<string, string> = {
+  visibility_hidden: "Berpindah tab", visibility_visible: "Kembali ke tab ujian", fullscreen_exit: "Keluar dari layar penuh",
+  copy_attempt: "Percobaan menyalin", paste_attempt: "Percobaan menempel", connection_lost: "Koneksi terputus", connection_restored: "Koneksi pulih",
+};
+const format = (date: string) => jakarta(date, "short");
+
+export default function MonitoringPage() {
+  const [examId, setExamId] = useState("");
+  const exams = useResource<Exam[]>("/monitoring/exams");
+  const selected = exams.data?.find(exam => exam.id === examId) ?? exams.data?.[0];
+  const path = selected ? "/monitoring/exams/" + selected.id : null;
+  const participants = useResource<Person[]>(path);
+  const activity = useResource<Activity[]>(path ? path + "/activity" : null);
+  const items = participants.data ?? [];
+  const log = activity.data ?? [];
+  const refresh = () => { participants.refresh(); activity.refresh(); };
+
+  return <div className="staff-page">
+    <PageHeading title="Pemantauan ujian" description="Periksa status peserta dan aktivitas yang tercatat. Muat ulang untuk melihat data terbaru." />
+    {exams.loading && <LoadingState label="Memuat daftar ujian…" />}
+    {exams.error && <Feedback>{exams.error} <button className="text-button" onClick={exams.refresh}>Coba lagi</button></Feedback>}
+    {!exams.loading && !exams.error && !selected && <EmptyState title="Belum ada ujian yang dapat dipantau" description="Ujian terjadwal, berlangsung, atau berakhir akan muncul di sini." />}
+    {selected && <>
+      <div className="monitor-controls">
+        <label>Ujian<select value={selected.id} onChange={e => setExamId(e.target.value)}>{exams.data?.map(exam => <option key={exam.id} value={exam.id}>{exam.title} · {exam.subject_name} · {examLabels[exam.status] ?? exam.status}</option>)}</select></label>
+        <button className="secondary" disabled={participants.loading || activity.loading} onClick={refresh}><RefreshCw size={16} aria-hidden="true" /> Muat ulang</button>
+      </div>
+      <section className="manage-panel monitor-panel">
+        <div className="manage-title"><div><h2>Peserta{participants.data && " (" + items.length + ")"}</h2><p>Waktu ditampilkan dalam WIB.</p></div></div>
+        {participants.loading ? <LoadingState label="Memuat peserta…" /> : participants.error ? <Feedback>{participants.error} <button className="text-button" onClick={participants.refresh}>Coba lagi</button></Feedback> :
+          items.length === 0 ? <EmptyState title="Belum ada percobaan ujian" description="Peserta akan terlihat setelah membuka ujian." /> :
+          <div className="table-scroll" role="region" aria-label="Status peserta" tabIndex={0}><table className="data-table">
+            <thead><tr><th scope="col">Siswa</th><th scope="col">Status</th><th scope="col">Mulai</th><th scope="col">Batas waktu</th><th scope="col">Aktivitas terbaru</th></tr></thead>
+            <tbody>{items.map(person => <tr key={person.attempt_id}><td>{person.student_name}<small className="table-sub">{person.username}</small></td>
+              <td><span className={"monitor-status " + person.status}>{attemptLabels[person.status] ?? person.status}</span></td>
+              <td>{format(person.started_at)}</td><td>{format(person.deadline_at)}</td>
+              <td>{person.last_activity ? events[person.last_activity] ?? person.last_activity : "Belum ada"}{person.last_activity_at && <small className="table-sub">{format(person.last_activity_at)}</small>}</td>
+            </tr>)}</tbody>
+          </table></div>}
+      </section>
+      <section className="manage-panel monitor-panel">
+        <div className="manage-title"><div><h2>Aktivitas peserta</h2><p>Perubahan fokus atau koneksi perlu ditinjau oleh pengawas.</p></div></div>
+        {activity.loading ? <LoadingState label="Memuat aktivitas…" /> : activity.error ? <Feedback>{activity.error} <button className="text-button" onClick={activity.refresh}>Coba lagi</button></Feedback> :
+          log.length === 0 ? <EmptyState title="Belum ada aktivitas tercatat" /> :
+          <div className="activity-list">{log.slice(0, 50).map(event => <article key={event.id}><span className="event-dot" aria-hidden="true" /><div>
+            <strong>{events[event.event_type] ?? event.event_type}</strong><p>{event.student_name} · {format(event.occurred_at)} WIB</p>
+          </div></article>)}</div>}
+      </section>
+    </>}
+  </div>;
 }
-function date(s:string|null){return s?new Date(s).toLocaleString("id-ID",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Jakarta"}):"—"}function statusLabel(s:string){return ({in_progress:"Sedang ujian",submitted:"Dikirim",expired:"Waktu habis",graded:"Dinilai"} as Record<string,string>)[s]??s}function eventLabel(s:string){return ({visibility_hidden:"Berpindah tab",visibility_visible:"Kembali ke tab ujian",fullscreen_exit:"Keluar layar penuh",copy_attempt:"Percobaan menyalin",paste_attempt:"Percobaan menempel",connection_lost:"Koneksi terputus",connection_restored:"Koneksi pulih"} as Record<string,string>)[s]??s}

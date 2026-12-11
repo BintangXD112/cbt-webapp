@@ -1,12 +1,46 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Award, BookOpenCheck } from "lucide-react";
-const api = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
-type Result = { attempt_id:string; exam_title:string; subject_name:string; status:string; score:number; max_score:number; percent:number; is_final:boolean; submitted_at:string|null };
+import { api, attemptLabels, EmptyState, Feedback, jakarta, LoadingState, PageHeading } from "../ui";
+
+type Result = {
+  attempt_id: string; exam_title: string; subject_name: string; status: string;
+  score: number; max_score: number; percent: number; is_final: boolean; submitted_at: string | null;
+};
+const number = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
+
 export default function ResultsPage() {
-  const router=useRouter(); const [items,setItems]=useState<Result[]>([]); const [error,setError]=useState(""); const [loading,setLoading]=useState(true);
-  useEffect(()=>{fetch(`${api}/auth/me`,{credentials:"include"}).then(async r=>{if(!r.ok)throw new Error();const d=await r.json();if(!d.data.user.roles.includes("student"))throw new Error();return fetch(`${api}/student/results`,{credentials:"include"})}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error?.message??"Hasil tidak dapat dimuat.");setItems(d.data)}).catch(e=>{if(e instanceof Error)setError(e.message);}).finally(()=>setLoading(false))},[router]);
-  return <main className="dashboard-shell manage-shell"><header className="topbar"><a className="brand" href="/exams"><span className="brand-mark"><BookOpenCheck size={21}/></span><span>ruang<span className="brand-accent">ujian</span></span></a><a href="/exams" className="secondary"><ArrowLeft size={15}/> Jadwal ujian</a></header><section className="welcome"><p className="eyebrow">HASIL BELAJAR</p><h1>Hasil ujian</h1><p>Nilai ditampilkan setelah guru menerbitkan hasil ujian.</p></section>{error&&<p className="form-error" role="alert">{error}</p>}{loading?<p className="muted">Memuat hasil…</p>:items.length===0?<div className="manage-empty result-empty"><Award size={25}/><h2>Belum ada hasil yang diterbitkan</h2><p>Hasil ujian yang sudah diumumkan akan tampil di halaman ini.</p></div>:<div className="exam-list">{items.map(x=><article className="result-card" key={x.attempt_id}><div><span className="exam-subject">{x.subject_name}</span><h2>{x.exam_title}</h2><p>{x.submitted_at?new Date(x.submitted_at).toLocaleString("id-ID"):"Waktu pengumpulan tidak tersedia"}</p></div><div className="result-score"><strong>{x.is_final?x.score.toLocaleString("id-ID"):"Menunggu"}</strong><span>{x.is_final?`dari ${x.max_score} poin · ${x.percent.toFixed(1)}%`:"Penilaian esai belum selesai"}</span></div></article>)}</div>}</main>;
+  const router = useRouter();
+  const [items, setItems] = useState<Result[] | null>(null);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(api + "/student/results", { credentials: "include", signal: controller.signal }).then(async res => {
+      if (res.status === 401) return router.replace("/login");
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error?.message ?? "Hasil ujian tidak dapat dimuat.");
+      if (!controller.signal.aborted) setItems(payload.data ?? []);
+    }).catch(cause => {
+      if (!controller.signal.aborted) setError(cause instanceof TypeError ? "Periksa koneksi untuk melihat hasil ujian." : cause.message);
+    });
+    return () => controller.abort();
+  }, [retry, router]);
+
+  return <div className="student-page">
+    <PageHeading title="Hasil ujian" description="Lihat nilai yang sudah tersedia dari sekolah." />
+    {error && <Feedback>{error} <button className="text-button" onClick={() => { setRetry(value => value + 1); setError(""); }}>Coba lagi</button></Feedback>}
+    {!items && !error && <LoadingState label="Memuat hasil ujian…" />}
+    {items?.length === 0 && <EmptyState title="Belum ada hasil ujian" description="Nilai akan muncul sesuai pengaturan publikasi ujian sekolah.">
+      <Link className="secondary" href="/exams">Lihat ujian saya</Link>
+    </EmptyState>}
+    {items && items.length > 0 && <div className="student-exam-list">{items.map(item => <article className="result-card" key={item.attempt_id}>
+      <div><span className="exam-subject">{item.subject_name}</span><h2>{item.exam_title}</h2>
+        <p>{attemptLabels[item.status] ?? item.status}{item.submitted_at && <> · {jakarta(item.submitted_at)} WIB</>}</p>
+      </div>
+      <div className="result-score">{item.is_final ? <><strong>{number.format(item.percent)}%</strong><span>{number.format(item.score)} dari {number.format(item.max_score)} poin</span></> : <span className="badge badge-upcoming">Menunggu penilaian</span>}</div>
+    </article>)}</div>}
+  </div>;
 }
