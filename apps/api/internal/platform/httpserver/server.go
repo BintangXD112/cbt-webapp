@@ -3,6 +3,7 @@ package httpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -57,12 +58,19 @@ func New(pool *pgxpool.Pool, cfg config.Config, logger *slog.Logger) http.Handle
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	r.Get("/readyz", func(w http.ResponseWriter, req *http.Request) {
-		ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
+		// A cold pool needs time to open a connection before checking the schema.
+		ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
 		defer cancel()
 		var ready bool
 		err := pool.QueryRow(ctx, `SELECT to_regclass('login_rate_limits') IS NOT NULL`).Scan(&ready)
 		if err != nil || !ready {
-			logger.Warn("database unavailable or migrations pending")
+			reason := "migration_pending"
+			if errors.Is(err, context.DeadlineExceeded) {
+				reason = "timeout"
+			} else if err != nil {
+				reason = "database_unavailable"
+			}
+			logger.Warn("readiness check failed", "reason", reason)
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
 			return
 		}
